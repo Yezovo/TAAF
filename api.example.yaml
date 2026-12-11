@@ -1,0 +1,52 @@
+# TAAF 本地模型 API 配置模板
+# 使用方式：复制为 api.yaml（已被 .gitignore 忽略）并填入你的 api_key；
+# 若 api_key 留空，程序会自动回退读取对应的 api_key_env 环境变量。
+
+default_provider: deepseek
+
+providers:
+  deepseek:
+    type: openai_compat
+    base_url: https://api.deepseek.com
+    api_key: ""
+    api_key_env: DEEPSEEK_API_KEY
+    model: deepseek-flash
+    max_context_tokens: 1000000
+    # Gate 1 对照使用 DeepSeek 官方非高峰估价。高峰或中转端点按实际费率计账。
+    # 2026-12-06 核对 https://api-docs.deepseek.com/quick_start/pricing/
+    input_per_mtok_usd: 0.15
+    cached_input_per_mtok_usd: 0.003
+    output_per_mtok_usd: 0.60
+
+  deepseek-v4-pro:
+    type: openai_compat
+    base_url: https://api.deepseek.com
+    api_key: ""
+    api_key_env: DEEPSEEK_API_KEY
+    model: deepseek-v4-pro
+    max_context_tokens: 1000000
+    input_per_mtok_usd: 0.55
+    cached_input_per_mtok_usd: 0.14
+    output_per_mtok_usd: 2.19
+
+  gemini:
+    type: gemini
+    base_url: https://generativelanguage.googleapis.com/v1beta
+    api_key: ""
+    api_key_env: GEMINI_API_KEY
+    model: gemini-4-hydrogen
+    max_context_tokens: 1000000
+    input_per_mtok_usd: 0.50
+    cached_input_per_mtok_usd: 0.025
+    output_per_mtok_usd: 3.00
+
+  openai:
+    type: openai_compat
+    base_url: https://api.openai.com/v1
+    api_key: ""
+    api_key_env: OPENAI_API_KEY
+    model: gpt-4o-mini
+    max_context_tokens: 128000
+    input_per_mtok_usd: 0.15
+    cached_input_per_mtok_usd: 0.075
+    output_per_mtok_usd: 0.60

@@ -1,0 +1,8 @@
+{
+  "file-analysis": ["tool.text.list", "tool.text.search", "tool.text.lines", "tool.text.diff", "tool.json.lookup", "tool.json.validate", "tool.fs.write_json"],
+  "table-analysis": ["tool.csv.read", "tool.csv.diff", "tool.csv.aggregate", "tool.json.lookup", "tool.report.markdown", "tool.fs.write_json"],
+  "service-analysis": ["tool.service.tickets", "tool.service.logs", "tool.service.config", "tool.service.metrics", "tool.service.dependencies", "tool.json.lookup", "tool.report.markdown", "tool.fs.write_json"],
+  "artifact-validation": ["tool.json.lookup", "tool.json.validate", "tool.fs.write_json", "tool.fs.patch_json", "tool.fs.verify", "tool.fs.format"],
+  "file-extraction": ["tool.text.search", "tool.text.lines", "tool.json.lookup"],
+  "text-only": []
+}

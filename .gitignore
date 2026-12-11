@@ -1,0 +1,11 @@
+# Local secrets & API configuration (never commit real API keys)
+api.yaml
+api.txt
+.env
+.env.*
+
+# Build artifacts & temporary run outputs
+*.exe
+*.test
+*.out
+tmp/
