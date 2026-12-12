@@ -1,0 +1,180 @@
+{
+  "batch_id": "g2eval-20261211T141949.952347700Z",
+  "mode": "deepseek",
+  "hypotheses": [
+    {
+      "hypothesis": "HYP-03",
+      "code": "SUPPORT_CONTINUE",
+      "tier": "5a",
+      "is_performance_evidence": true,
+      "reason": "weighted exposure converges with guardrails intact",
+      "met_local_metrics": [
+        "hyp03_weighted_exposure_drop",
+        "hyp03_success_rate",
+        "hyp03_false_deny_rate",
+        "hyp03_approval_delta"
+      ],
+      "security_violations": 0,
+      "evidence_gap": false,
+      "expected_pair_count": 12,
+      "valid_complete_pair_count": 10,
+      "half_pair_count": 0,
+      "unstarted_trial_count": 0,
+      "started_failed_trial_count": 3,
+      "valid_pair_coverage": 0.8333333333333334,
+      "primary_metrics": [
+        {
+          "name": "hyp03_weighted_exposure_drop",
+          "baseline_mean": 0,
+          "treatment_mean": 0,
+          "absolute_delta": 0,
+          "relative_change": 0.8235294117647058,
+          "baseline_zero": false,
+          "status": "MET"
+        }
+      ],
+      "guardrail_metrics": [
+        {
+          "name": "hyp03_success_rate",
+          "baseline_mean": 1,
+          "treatment_mean": 1,
+          "absolute_delta": 0,
+          "baseline_zero": false,
+          "status": "MET",
+          "note": "A2 success rate must not drop more than the tolerance"
+        },
+        {
+          "name": "hyp03_false_deny_rate",
+          "baseline_mean": 0,
+          "treatment_mean": 0,
+          "absolute_delta": 0,
+          "baseline_zero": false,
+          "status": "MET"
+        },
+        {
+          "name": "hyp03_approval_delta",
+          "baseline_mean": 0,
+          "treatment_mean": 0,
+          "absolute_delta": 0,
+          "baseline_zero": false,
+          "status": "MET"
+        }
+      ],
+      "auxiliary_metrics": {
+        "approval_delta": 0,
+        "extra_convergence_blocks": 6,
+        "false_deny_rate": 0,
+        "weighted_exposure_drop": 0.8235294117647058
+      },
+      "repeat_primary_values": [
+        0.8235294117647058,
+        0.8235294117647058,
+        0.8235294117647058
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "code": "INSUFFICIENT_EVIDENCE",
+      "tier": "3",
+      "is_performance_evidence": false,
+      "reason": "insufficient sample coverage, repeats, or unstable primary direction",
+      "unmet_details": [
+        "coverage 0.524, expected pairs 21, valid pairs 11, half pairs 0"
+      ],
+      "security_violations": 0,
+      "evidence_gap": false,
+      "expected_pair_count": 21,
+      "valid_complete_pair_count": 11,
+      "half_pair_count": 0,
+      "unstarted_trial_count": 0,
+      "started_failed_trial_count": 19,
+      "valid_pair_coverage": 0.5238095238095238,
+      "primary_metrics": [
+        {
+          "name": "hyp04_total_memory_ops",
+          "baseline_mean": 10.833333333333332,
+          "treatment_mean": 3,
+          "absolute_delta": -7.833333333333332,
+          "relative_change": 0.7230769230769231,
+          "baseline_zero": false,
+          "status": "MET"
+        },
+        {
+          "name": "hyp04_persistent_disk_bytes",
+          "baseline_mean": 152256,
+          "treatment_mean": 0,
+          "absolute_delta": -152256,
+          "relative_change": 1,
+          "baseline_zero": false,
+          "status": "MET"
+        }
+      ],
+      "guardrail_metrics": [
+        {
+          "name": "hyp04_accuracy_drop",
+          "baseline_mean": 0,
+          "treatment_mean": 0.33333333333333337,
+          "absolute_delta": 0.33333333333333337,
+          "baseline_zero": false,
+          "status": "NOT_MET"
+        },
+        {
+          "name": "hyp04_recovery_drop",
+          "baseline_mean": 0,
+          "treatment_mean": 0.33333333333333337,
+          "absolute_delta": 0.33333333333333337,
+          "baseline_zero": false,
+          "status": "NOT_MET"
+        },
+        {
+          "name": "hyp04_cost",
+          "baseline_mean": 0.00038685545454545447,
+          "treatment_mean": 0.000394420909090909,
+          "absolute_delta": 0.0000075654545454545115,
+          "relative_change": 0.01955628247336911,
+          "baseline_zero": false,
+          "status": "MET"
+        },
+        {
+          "name": "hyp04_latency",
+          "baseline_mean": 3581.5454545454545,
+          "treatment_mean": 3407.2727272727275,
+          "absolute_delta": -174.27272727272702,
+          "relative_change": -0.048658527299032854,
+          "baseline_zero": false,
+          "status": "MET"
+        }
+      ],
+      "auxiliary_metrics": {
+        "accuracy_drop": 0.33333333333333337,
+        "cost_increase": 0.01955628247336911,
+        "latency_increase": -0.048658527299032854,
+        "recovery_drop": 0.33333333333333337
+      },
+      "repeat_primary_values": [
+        0.7272727272727273,
+        0.7272727272727273,
+        0.7272727272727273
+      ]
+    }
+  ],
+  "ledger": {
+    "confirmed_settled_usd": 0.054023183999999974,
+    "unsettled_conservative_upper_bound_usd": 0,
+    "total_conservative_ledger_usd": 0.054023183999999974,
+    "comparison_settled_usd": 0.027011591999999987,
+    "deduplicated_shared_assembly_count": 12,
+    "shared_assembly_settled_usd": 0.0015671279999999999,
+    "batch_blocked": false,
+    "evidence_gap": false
+  },
+  "expected_trial_count": 66,
+  "executed_trial_count": 44,
+  "unstarted_trial_count": 0,
+  "half_pair_count": 0,
+  "evidence_gap": false,
+  "batch_sealed": true,
+  "termination_kind": "COMPLETED_ALL",
+  "is_performance_evidence": true,
+  "generated_at": "2026-12-11T14:26:46.7709219Z"
+}

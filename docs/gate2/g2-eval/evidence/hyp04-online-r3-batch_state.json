@@ -1,0 +1,11 @@
+{
+  "batch_id": "g2eval-20261212T024615.955366200Z",
+  "last_synced_spend_seq": 621,
+  "last_synced_trial_count": 42,
+  "batch_blocked": false,
+  "evidence_gap": false,
+  "sealed": true,
+  "termination_kind": "COMPLETED_ALL",
+  "batch_seal_sha256": "784ef8a816086b0464395bf8faf8aa69e04deca65c0546765d4a51200d944959",
+  "updated_at": "2026-12-12T02:52:55.9233916Z"
+}

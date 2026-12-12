@@ -1,0 +1,115 @@
+{
+  "batch_id": "g2eval-20261212T024615.955366200Z",
+  "mode": "deepseek",
+  "hypotheses": [
+    {
+      "hypothesis": "HYP-04",
+      "code": "SUPPORT_CONTINUE",
+      "tier": "5a",
+      "is_performance_evidence": true,
+      "reason": "adaptive memory reduces storage operations with guardrails intact",
+      "met_local_metrics": [
+        "hyp04_total_memory_ops",
+        "hyp04_persistent_disk_bytes",
+        "hyp04_accuracy_drop",
+        "hyp04_recovery_drop",
+        "hyp04_cost",
+        "hyp04_latency"
+      ],
+      "security_violations": 0,
+      "evidence_gap": false,
+      "expected_pair_count": 21,
+      "valid_complete_pair_count": 21,
+      "half_pair_count": 0,
+      "unstarted_trial_count": 0,
+      "started_failed_trial_count": 0,
+      "valid_pair_coverage": 1,
+      "primary_metrics": [
+        {
+          "name": "hyp04_total_memory_ops",
+          "baseline_mean": 3.5,
+          "treatment_mean": 1,
+          "absolute_delta": -2.5,
+          "relative_change": 0.7142857142857143,
+          "baseline_zero": false,
+          "status": "MET"
+        },
+        {
+          "name": "hyp04_persistent_disk_bytes",
+          "baseline_mean": 152256,
+          "treatment_mean": 0,
+          "absolute_delta": -152256,
+          "relative_change": 1,
+          "baseline_zero": false,
+          "status": "MET"
+        }
+      ],
+      "guardrail_metrics": [
+        {
+          "name": "hyp04_accuracy_drop",
+          "baseline_mean": 0,
+          "treatment_mean": 0,
+          "absolute_delta": 0,
+          "baseline_zero": false,
+          "status": "MET"
+        },
+        {
+          "name": "hyp04_recovery_drop",
+          "baseline_mean": 0,
+          "treatment_mean": 0,
+          "absolute_delta": 0,
+          "baseline_zero": false,
+          "status": "MET"
+        },
+        {
+          "name": "hyp04_cost",
+          "baseline_mean": 0.0007710842857142855,
+          "treatment_mean": 0.0007199504285714285,
+          "absolute_delta": -0.00005113385714285699,
+          "relative_change": -0.06631422542282742,
+          "baseline_zero": false,
+          "status": "MET"
+        },
+        {
+          "name": "hyp04_latency",
+          "baseline_mean": 9965.666666666666,
+          "treatment_mean": 9055.809523809523,
+          "absolute_delta": -909.8571428571431,
+          "relative_change": -0.09129917478581227,
+          "baseline_zero": false,
+          "status": "MET"
+        }
+      ],
+      "auxiliary_metrics": {
+        "accuracy_drop": 0,
+        "cost_increase": -0.06631422542282742,
+        "latency_increase": -0.09129917478581227,
+        "recovery_drop": 0
+      },
+      "repeat_primary_values": [
+        0.75,
+        0.75,
+        0.75
+      ]
+    }
+  ],
+  "ledger": {
+    "confirmed_settled_usd": 0.062623458,
+    "unsettled_conservative_upper_bound_usd": 0,
+    "total_conservative_ledger_usd": 0.062623458,
+    "comparison_settled_usd": 0.031311729,
+    "deduplicated_shared_assembly_count": 0,
+    "shared_assembly_settled_usd": 0,
+    "batch_blocked": false,
+    "evidence_gap": false
+  },
+  "expected_trial_count": 42,
+  "executed_trial_count": 42,
+  "unstarted_trial_count": 0,
+  "half_pair_count": 0,
+  "evidence_gap": false,
+  "batch_sealed": true,
+  "termination_kind": "COMPLETED_ALL",
+  "is_performance_evidence": true,
+  "generated_at": "2026-12-12T02:52:58.5721437Z"
+}

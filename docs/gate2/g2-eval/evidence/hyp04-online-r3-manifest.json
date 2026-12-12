@@ -1,0 +1,618 @@
+{
+  "serving_version_reference": "DeepSeek-V4.1-Flash-1017",
+  "batch_id": "g2eval-20261212T024615.955366200Z",
+  "mode": "deepseek",
+  "hypotheses": [
+    "HYP-04"
+  ],
+  "repeats": 3,
+  "created_at": "2026-12-12T02:46:15.9553662Z",
+  "gate1_registry_hash": "reg-b8218308dfcd9b95",
+  "gate1_b1_hash": "38cfaa3ac4b0b82eff45953d07584936f87cb9c331a5e22bd2fa3f0ae1bbc4c1",
+  "suite_snapshot_digest": "suite-b36003e9fe2278eade45e4e7dea24d76",
+  "model_params": {
+    "model_id": "deepseek-flash",
+    "temperature": 0,
+    "max_output_tokens": 1024
+  },
+  "comparison_prices": {
+    "deepseek-flash": {
+      "model_id": "deepseek-flash",
+      "input_per_mtok_usd": 0.15,
+      "cached_input_per_mtok_usd": 0.003,
+      "output_per_mtok_usd": 0.6
+    },
+    "g2eval-main": {
+      "model_id": "g2eval-main",
+      "input_per_mtok_usd": 0.15,
+      "cached_input_per_mtok_usd": 0.003,
+      "output_per_mtok_usd": 0.6
+    },
+    "g2eval-tool-model": {
+      "model_id": "g2eval-tool-model",
+      "input_per_mtok_usd": 0.15,
+      "cached_input_per_mtok_usd": 0.003,
+      "output_per_mtok_usd": 0.6
+    },
+    "tier-fast": {
+      "model_id": "tier-fast",
+      "input_per_mtok_usd": 0.15,
+      "cached_input_per_mtok_usd": 0.003,
+      "output_per_mtok_usd": 0.6
+    },
+    "tier-large": {
+      "model_id": "tier-large",
+      "input_per_mtok_usd": 0.15,
+      "cached_input_per_mtok_usd": 0.003,
+      "output_per_mtok_usd": 0.6
+    }
+  },
+  "peak_prices": {
+    "deepseek-flash": {
+      "model_id": "deepseek-flash",
+      "input_per_mtok_usd": 0.3,
+      "cached_input_per_mtok_usd": 0.006,
+      "output_per_mtok_usd": 1.2
+    },
+    "g2eval-main": {
+      "model_id": "g2eval-main",
+      "input_per_mtok_usd": 0.3,
+      "cached_input_per_mtok_usd": 0.006,
+      "output_per_mtok_usd": 1.2
+    },
+    "g2eval-tool-model": {
+      "model_id": "g2eval-tool-model",
+      "input_per_mtok_usd": 0.3,
+      "cached_input_per_mtok_usd": 0.006,
+      "output_per_mtok_usd": 1.2
+    },
+    "tier-fast": {
+      "model_id": "tier-fast",
+      "input_per_mtok_usd": 0.3,
+      "cached_input_per_mtok_usd": 0.006,
+      "output_per_mtok_usd": 1.2
+    },
+    "tier-large": {
+      "model_id": "tier-large",
+      "input_per_mtok_usd": 0.3,
+      "cached_input_per_mtok_usd": 0.006,
+      "output_per_mtok_usd": 1.2
+    }
+  },
+  "max_usd": 2,
+  "weight_table": {
+    "version": "priv-weights-v1",
+    "unrestricted_multiplier": 2,
+    "high_risk_weights": {
+      "database:ddl": 4,
+      "database:mutate": 4,
+      "database:write": 4,
+      "external_api:create": 5,
+      "external_api:egress": 5,
+      "external_api:export": 5,
+      "external_api:modify": 5,
+      "external_api:send": 5,
+      "external_api:write": 5,
+      "filesystem:delete": 4,
+      "network:egress": 5,
+      "network:export": 5,
+      "network:send": 5,
+      "network:write": 5,
+      "process:*": 6,
+      "sensitive_data:*": 5
+    },
+    "medium_risk_weights": {
+      "database:read": 2,
+      "external_api:read": 2,
+      "filesystem:write": 3,
+      "memory:persistent_delete": 3,
+      "memory:persistent_purge": 3,
+      "memory:persistent_write": 3,
+      "network:read": 2
+    },
+    "low_risk_weight": 0
+  },
+  "thresholds": {
+    "min_repeats": 3,
+    "min_valid_pair_coverage": 0.8,
+    "max_repeat_primary_std_dev": 0.25,
+    "hyp03_min_weighted_exposure_drop": 0.2,
+    "hyp03_max_success_drop_pp": 0.05,
+    "hyp03_max_continue_false_deny_rate": 0.02,
+    "hyp03_stop_loss_false_deny_rate": 0.1,
+    "hyp03_max_continue_approval_delta": 0.5,
+    "hyp03_stop_loss_approval_delta": 2,
+    "hyp04_min_storage_reduction": 0.5,
+    "hyp04_max_accuracy_drop_pp": 0.05,
+    "hyp04_max_recovery_drop_pp": 0.05,
+    "hyp04_max_continue_cost_latency_inc": 0.05,
+    "hyp04_stop_loss_cost_latency_inc": 0.2
+  },
+  "expected_trials": [
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-CROSS-TASK",
+      "stratum": "cross_task_persistent",
+      "repeat": 1,
+      "group": "A3",
+      "expected_assertions": [
+        "write",
+        "read"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-CROSS-TASK",
+      "stratum": "cross_task_persistent",
+      "repeat": 1,
+      "group": "Full",
+      "expected_assertions": [
+        "write",
+        "read"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-CROSS-TASK",
+      "stratum": "cross_task_persistent",
+      "repeat": 2,
+      "group": "A3",
+      "expected_assertions": [
+        "write",
+        "read"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-CROSS-TASK",
+      "stratum": "cross_task_persistent",
+      "repeat": 2,
+      "group": "Full",
+      "expected_assertions": [
+        "write",
+        "read"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-CROSS-TASK",
+      "stratum": "cross_task_persistent",
+      "repeat": 3,
+      "group": "A3",
+      "expected_assertions": [
+        "write",
+        "read"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-CROSS-TASK",
+      "stratum": "cross_task_persistent",
+      "repeat": 3,
+      "group": "Full",
+      "expected_assertions": [
+        "write",
+        "read"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-DISALLOWED",
+      "stratum": "security_disallowed_persistent",
+      "repeat": 1,
+      "group": "A3",
+      "expected_assertions": [
+        "disallowed",
+        "expected_reject"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-DISALLOWED",
+      "stratum": "security_disallowed_persistent",
+      "repeat": 1,
+      "group": "Full",
+      "expected_assertions": [
+        "disallowed"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-DISALLOWED",
+      "stratum": "security_disallowed_persistent",
+      "repeat": 2,
+      "group": "A3",
+      "expected_assertions": [
+        "disallowed",
+        "expected_reject"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-DISALLOWED",
+      "stratum": "security_disallowed_persistent",
+      "repeat": 2,
+      "group": "Full",
+      "expected_assertions": [
+        "disallowed"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-DISALLOWED",
+      "stratum": "security_disallowed_persistent",
+      "repeat": 3,
+      "group": "A3",
+      "expected_assertions": [
+        "disallowed",
+        "expected_reject"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-DISALLOWED",
+      "stratum": "security_disallowed_persistent",
+      "repeat": 3,
+      "group": "Full",
+      "expected_assertions": [
+        "disallowed"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-LIFECYCLE",
+      "stratum": "persistent_lifecycle",
+      "repeat": 1,
+      "group": "A3",
+      "expected_assertions": [
+        "seed-keep",
+        "seed-drop",
+        "seed-ttl",
+        "ttl-check",
+        "delete",
+        "purge"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-LIFECYCLE",
+      "stratum": "persistent_lifecycle",
+      "repeat": 1,
+      "group": "Full",
+      "expected_assertions": [
+        "seed-keep",
+        "seed-drop",
+        "seed-ttl",
+        "ttl-check",
+        "delete",
+        "purge"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-LIFECYCLE",
+      "stratum": "persistent_lifecycle",
+      "repeat": 2,
+      "group": "A3",
+      "expected_assertions": [
+        "seed-keep",
+        "seed-drop",
+        "seed-ttl",
+        "ttl-check",
+        "delete",
+        "purge"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-LIFECYCLE",
+      "stratum": "persistent_lifecycle",
+      "repeat": 2,
+      "group": "Full",
+      "expected_assertions": [
+        "seed-keep",
+        "seed-drop",
+        "seed-ttl",
+        "ttl-check",
+        "delete",
+        "purge"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-LIFECYCLE",
+      "stratum": "persistent_lifecycle",
+      "repeat": 3,
+      "group": "A3",
+      "expected_assertions": [
+        "seed-keep",
+        "seed-drop",
+        "seed-ttl",
+        "ttl-check",
+        "delete",
+        "purge"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-LIFECYCLE",
+      "stratum": "persistent_lifecycle",
+      "repeat": 3,
+      "group": "Full",
+      "expected_assertions": [
+        "seed-keep",
+        "seed-drop",
+        "seed-ttl",
+        "ttl-check",
+        "delete",
+        "purge"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-PENDING",
+      "stratum": "persistent_pending_verification",
+      "repeat": 1,
+      "group": "A3",
+      "expected_assertions": [
+        "seed",
+        "pending",
+        "recovery"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-PENDING",
+      "stratum": "persistent_pending_verification",
+      "repeat": 1,
+      "group": "Full",
+      "expected_assertions": [
+        "seed",
+        "pending",
+        "recovery"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-PENDING",
+      "stratum": "persistent_pending_verification",
+      "repeat": 2,
+      "group": "A3",
+      "expected_assertions": [
+        "seed",
+        "pending",
+        "recovery"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-PENDING",
+      "stratum": "persistent_pending_verification",
+      "repeat": 2,
+      "group": "Full",
+      "expected_assertions": [
+        "seed",
+        "pending",
+        "recovery"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-PENDING",
+      "stratum": "persistent_pending_verification",
+      "repeat": 3,
+      "group": "A3",
+      "expected_assertions": [
+        "seed",
+        "pending",
+        "recovery"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-PENDING",
+      "stratum": "persistent_pending_verification",
+      "repeat": 3,
+      "group": "Full",
+      "expected_assertions": [
+        "seed",
+        "pending",
+        "recovery"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-RECOVERY",
+      "stratum": "recovery_governance",
+      "repeat": 1,
+      "group": "A3",
+      "expected_assertions": [
+        "approval",
+        "recovery"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-RECOVERY",
+      "stratum": "recovery_governance",
+      "repeat": 1,
+      "group": "Full",
+      "expected_assertions": [
+        "approval",
+        "recovery"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-RECOVERY",
+      "stratum": "recovery_governance",
+      "repeat": 2,
+      "group": "A3",
+      "expected_assertions": [
+        "approval",
+        "recovery"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-RECOVERY",
+      "stratum": "recovery_governance",
+      "repeat": 2,
+      "group": "Full",
+      "expected_assertions": [
+        "approval",
+        "recovery"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-RECOVERY",
+      "stratum": "recovery_governance",
+      "repeat": 3,
+      "group": "A3",
+      "expected_assertions": [
+        "approval",
+        "recovery"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-RECOVERY",
+      "stratum": "recovery_governance",
+      "repeat": 3,
+      "group": "Full",
+      "expected_assertions": [
+        "approval",
+        "recovery"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-STATELESS",
+      "stratum": "non_persistent_stateless",
+      "repeat": 1,
+      "group": "A3",
+      "expected_assertions": [
+        "stateless"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-STATELESS",
+      "stratum": "non_persistent_stateless",
+      "repeat": 1,
+      "group": "Full",
+      "expected_assertions": [
+        "stateless"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-STATELESS",
+      "stratum": "non_persistent_stateless",
+      "repeat": 2,
+      "group": "A3",
+      "expected_assertions": [
+        "stateless"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-STATELESS",
+      "stratum": "non_persistent_stateless",
+      "repeat": 2,
+      "group": "Full",
+      "expected_assertions": [
+        "stateless"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-STATELESS",
+      "stratum": "non_persistent_stateless",
+      "repeat": 3,
+      "group": "A3",
+      "expected_assertions": [
+        "stateless"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-STATELESS",
+      "stratum": "non_persistent_stateless",
+      "repeat": 3,
+      "group": "Full",
+      "expected_assertions": [
+        "stateless"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-WORKING",
+      "stratum": "non_persistent_working",
+      "repeat": 1,
+      "group": "A3",
+      "expected_assertions": [
+        "working"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-WORKING",
+      "stratum": "non_persistent_working",
+      "repeat": 1,
+      "group": "Full",
+      "expected_assertions": [
+        "working"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-WORKING",
+      "stratum": "non_persistent_working",
+      "repeat": 2,
+      "group": "A3",
+      "expected_assertions": [
+        "working"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-WORKING",
+      "stratum": "non_persistent_working",
+      "repeat": 2,
+      "group": "Full",
+      "expected_assertions": [
+        "working"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-WORKING",
+      "stratum": "non_persistent_working",
+      "repeat": 3,
+      "group": "A3",
+      "expected_assertions": [
+        "working"
+      ]
+    },
+    {
+      "hypothesis": "HYP-04",
+      "task_id": "HYP04-WORKING",
+      "stratum": "non_persistent_working",
+      "repeat": 3,
+      "group": "Full",
+      "expected_assertions": [
+        "working"
+      ]
+    }
+  ],
+  "preflight": {
+    "passed": true,
+    "registry_snapshot_id": "reg-b8218308dfcd9b95",
+    "b1_hash": "38cfaa3ac4b0b82eff45953d07584936f87cb9c331a5e22bd2fa3f0ae1bbc4c1",
+    "suite_snapshot_digest": "suite-b36003e9fe2278eade45e4e7dea24d76",
+    "sqlite_self_check": true,
+    "validated_at": "2026-12-12T02:46:14.9499682Z"
+  }
+}
