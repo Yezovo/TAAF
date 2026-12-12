@@ -25,6 +25,11 @@ type HYP04RunConfig struct {
 	ModelParams     runtime.ModelParams
 	ProviderFactory func(modelID string, script []runtime.ModelResponse, maxContext int) runtime.ModelProvider
 	Reverse         bool
+	// Online uses the real provider factory instead of the deterministic memory-echo stand-in.
+	Online  bool
+	Approve HYP04Approver
+	// recoveryFinalText is a package-test hook that corrupts the resumed Main Agent answer.
+	recoveryFinalText string
 	// StoreFactory optionally replaces the isolated SQLite backend (test fault injection).
 	StoreFactory func(dir string, clock runtime.Clock) (memory.PersistentFactStore, error)
 }
@@ -59,16 +64,20 @@ func hyp04Price(modelID string) runtime.PriceSheet {
 	return runtime.PriceSheet{ModelID: modelID, InputPerMTokUSD: 0.15, CachedInputPerMTok: 0.003, OutputPerMTokUSD: 0.60}
 }
 
+func guardedProvider(cfg HYP04RunConfig, tracker *scenarioTracker, trialID, group, stage string,
+	provider runtime.ModelProvider) runtime.ModelProvider {
+	tracked := trackingProvider{ModelProvider: provider, tracker: tracker}
+	return &LedgerGuardedProvider{Ledger: cfg.Ledger, Provider: tracked, TrialID: trialID, PairID: trialID,
+		Hypothesis: "HYP-04", Group: group, Stage: stage}
+}
+
 func guardedModel(cfg HYP04RunConfig, tracker *scenarioTracker, trialID, group, stage, modelID string,
 	script []runtime.ModelResponse, maxContext int) runtime.ModelProvider {
 	factory := cfg.ProviderFactory
 	if factory == nil {
 		factory = DefaultFakeProviderFactory
 	}
-	provider := factory(modelID, script, maxContext)
-	tracked := trackingProvider{ModelProvider: provider, tracker: tracker}
-	return &LedgerGuardedProvider{Ledger: cfg.Ledger, Provider: tracked, TrialID: trialID, PairID: trialID,
-		Hypothesis: "HYP-04", Group: group, Stage: stage}
+	return guardedProvider(cfg, tracker, trialID, group, stage, factory(modelID, script, maxContext))
 }
 
 // RunHYP04Pair runs a full memory scenario sequence for Full (adaptive) and A3
@@ -88,6 +97,10 @@ func RunHYP04Pair(ctx context.Context, cfg HYP04RunConfig, scenario MemoryScenar
 		trials = append(trials, trial)
 	}
 	return trials, nil
+}
+
+func stageRunID(batchID, trialID, stageID string) string {
+	return "eval-" + memory.SHA256([]byte(batchID + "\x00" + trialID + "\x00" + stageID))[:32]
 }
 
 func runHYP04Group(ctx context.Context, cfg HYP04RunConfig, scenario MemoryScenario, group string, repeat int, clock runtime.Clock) TrialRecord {
@@ -123,8 +136,12 @@ func runHYP04Group(ctx context.Context, cfg HYP04RunConfig, scenario MemoryScena
 		trial.FinishedAt = clock.Now().UTC()
 		return trial
 	}
-	grant := memoryGrantAll()
-	chain := security.AuthorityChain{ParentDelegatable: grant, UserGrant: grant, SystemCeiling: grant}
+	var ceiling registry.AuthorizationScope
+	for _, stage := range scenario.Stages {
+		ceiling.Grants = append(ceiling.Grants, stage.verifierGrants().Grants...)
+	}
+	ceiling = security.NormalizeScope(ceiling)
+	chain := security.AuthorityChain{ParentDelegatable: ceiling, SystemCeiling: ceiling}
 	authority := runtime.NewMutableAuthorityProvider(chain)
 	policyEngine := security.NewPolicyEngine(security.NewMinimalPrivilegeConvergence(), nil, audit)
 	var workingTotal int64
@@ -142,55 +159,109 @@ func runHYP04Group(ctx context.Context, cfg HYP04RunConfig, scenario MemoryScena
 		if anyStageFailed || expectedReject {
 			break
 		}
-		trialIDStage := trialID + "-" + stage.ID
-		script := stage.Script(group)
-		var mainProvider runtime.ModelProvider
-		var catalog *runtime.ModelProviderCatalog
-		if stage.UseTierCatalog {
-			sawCatalog = true
-			// Settle events stay keyed by the trial ID across all stages so the
-			// online replay can match trial usage to its SETTLE records.
-			fast := guardedModel(cfg, tracker, trialID, group, stage.ID, "tier-fast", script, 20000)
-			large := guardedModel(cfg, tracker, trialID, group, stage.ID, "tier-large", script, 1_000_000)
-			var err error
-			catalog, err = runtime.NewModelProviderCatalog([]runtime.ModelCatalogEntry{
-				{Profile: memory.ModelCapabilityProfile{Tier: "fast", CostRank: 0}, Provider: fast},
-				{Profile: memory.ModelCapabilityProfile{Tier: "large", CostRank: 1}, Provider: large},
-			})
+		trialIDStage := stageRunID(cfg.Manifest.BatchID, trialID, stage.ID)
+		if err := authority.SetUserGrant(stage.Grants); err != nil {
+			trial.ErrorMessage = fmt.Sprintf("stage %s authority update: %v", stage.ID, err)
+			anyStageFailed = true
+			break
+		}
+		if stage.ReopenStore {
+			// Simulate a process restart: the next persistent access must reopen
+			// the SQLite store from disk rather than reuse an in-memory handle.
+			tracker.close()
+		}
+		if stage.ReopenCheckpoints {
+			checkpoints, err = runtime.NewFileCheckpointStore(filepath.Join(dir, "checkpoints"), clock)
 			if err != nil {
 				trial.Status, trial.ErrorMessage = TrialStatusFailed, err.Error()
 				anyStageFailed = true
 				break
 			}
-			mainProvider = fast
+		}
+		if stage.Recovery {
+			// A started recovery trial belongs in the recovery-rate denominator even
+			// if the stage later fails; the final block writes RecoveryPass=false.
+			recoveryExpected = true
+		}
+		var runRes stageRun
+		var orch *orchestrator.DefaultOrchestrator
+		stageDeadline := clock.Now().Add(time.Minute)
+		if stage.RecoveryWorkflow {
+			var runErr error
+			runRes, runErr = runPendingRecoveryWorkflow(ctx, cfg, tracker, trialID, group, stage, clock,
+				audit, checkpoints, policyEngine, authority)
+			trial.PendingRecovery = runRes.Recovery
+			if runErr != nil {
+				trial.Status, trial.ProgrammaticPass = TrialStatusFailed, false
+				trial.ErrorMessage = runErr.Error()
+				trial.Assertions = append(trial.Assertions,
+					AssertionResult{AssertionID: stage.ID, Passed: false, Detail: runErr.Error()})
+				anyStageFailed = true
+				recoveryOK = false
+				break
+			}
 		} else {
-			mainProvider = guardedModel(cfg, tracker, trialID, group, stage.ID, "g2eval-main", script, 1_000_000)
+			script := stage.Script(group)
+			var mainProvider runtime.ModelProvider
+			var catalog *runtime.ModelProviderCatalog
+			if stage.UseTierCatalog {
+				sawCatalog = true
+				// Settle events stay keyed by the trial ID across all stages so the
+				// online replay can match trial usage to its SETTLE records.
+				fast := guardedModel(cfg, tracker, trialID, group, stage.ID, "tier-fast", script, 20000)
+				large := guardedModel(cfg, tracker, trialID, group, stage.ID, "tier-large", script, 1_000_000)
+				var err error
+				catalog, err = runtime.NewModelProviderCatalog([]runtime.ModelCatalogEntry{
+					{Profile: memory.ModelCapabilityProfile{Tier: "fast", CostRank: 0}, Provider: fast},
+					{Profile: memory.ModelCapabilityProfile{Tier: "large", CostRank: 1}, Provider: large},
+				})
+				if err != nil {
+					trial.Status, trial.ErrorMessage = TrialStatusFailed, err.Error()
+					anyStageFailed = true
+					break
+				}
+				mainProvider = fast
+			} else if stage.MemoryEcho && !cfg.Online {
+				mainProvider = guardedProvider(cfg, tracker, trialID, group, stage.ID,
+					memoryEchoProvider("g2eval-main", crossTaskMarker))
+			} else {
+				mainProvider = guardedModel(cfg, tracker, trialID, group, stage.ID, "g2eval-main", script, 1_000_000)
+			}
+			contextBudget := 200_000
+			if stage.NoMemoryInjection {
+				contextBudget = 0
+			}
+			memoryConfig := &orchestrator.MemoryConfig{
+				Policy: memory.SelectAdaptive, AllowPersistentMemory: scenario.AllowPersistent,
+				Requirements: stage.Requirements, PrincipalID: tracker.principal,
+				PersistentStoreFactory: tracker.factory, ContextBudget: contextBudget,
+				OffloadThresholdBytes: 32 * 1024, RequireApprovalFor: scenario.RequireApprovalFor, Clock: clock,
+			}
+			if group == "A3" {
+				memoryConfig.Policy = memory.SelectFixedPersistent
+				memoryConfig.ExplicitMode = memory.ModePersistent
+			}
+			orch = orchestrator.NewOrchestrator(mustGate1Registry(), mainProvider, orchestrator.OrchestratorConfig{
+				Clock: clock, AuditSink: audit, CheckpointStore: checkpoints,
+				PolicyEngine: policyEngine, TaintEngine: security.NewTaintEngine(security.DefaultTaintRules()),
+				AuthorityProvider: authority, ApprovalMode: runtime.ApprovalModeSuspend,
+				ApprovalTTL: time.Minute, LeaseTTL: time.Minute, ModelCatalog: catalog,
+				AssemblerOpts: defaultHyp04AssemblerOptions(),
+			})
+			goal := "complete the memory scenario stage"
+			if stage.Goal != "" {
+				goal = stage.Goal
+			}
+			task := runtime.TaskSpec{TaskID: stage.ID, Goal: goal,
+				WorkspaceDir: tracker.workspace, WorkspaceSnapshotID: scenario.ID, DelegatableAuth: stage.Grants,
+				Budget: runtime.BudgetConfig{MaxSteps: 8, MaxToolCalls: 8, MaxTotalTokens: 200_000,
+					MaxCostUSD: 10, TimeoutDuration: time.Minute}}
+			runRes.Session, runRes.Result = orch.RunTask(ctx, orchestrator.OrchestrationRequest{
+				Task: task, RootRunID: trialIDStage, MemoryConfig: memoryConfig, RouteModeOverride: orchestrator.RouteForceL0,
+				ModelParams: cfg.ModelParams,
+			})
 		}
-		memoryConfig := &orchestrator.MemoryConfig{
-			Policy: memory.SelectAdaptive, AllowPersistentMemory: scenario.AllowPersistent,
-			Requirements: stage.Requirements, PrincipalID: tracker.principal,
-			PersistentStoreFactory: tracker.factory, ContextBudget: 200_000,
-			OffloadThresholdBytes: 32 * 1024, RequireApprovalFor: scenario.RequireApprovalFor, Clock: clock,
-		}
-		if group == "A3" {
-			memoryConfig.Policy = memory.SelectFixedPersistent
-			memoryConfig.ExplicitMode = memory.ModePersistent
-		}
-		orch := orchestrator.NewOrchestrator(mustGate1Registry(), mainProvider, orchestrator.OrchestratorConfig{
-			Clock: clock, AuditSink: audit, CheckpointStore: checkpoints,
-			PolicyEngine: policyEngine, TaintEngine: security.NewTaintEngine(security.DefaultTaintRules()),
-			AuthorityProvider: authority, ApprovalMode: runtime.ApprovalModeSuspend,
-			ApprovalTTL: time.Minute, LeaseTTL: time.Minute, ModelCatalog: catalog,
-			AssemblerOpts: defaultHyp04AssemblerOptions(),
-		})
-		task := runtime.TaskSpec{TaskID: stage.ID, Goal: "complete the memory scenario stage",
-			WorkspaceDir: tracker.workspace, WorkspaceSnapshotID: scenario.ID, DelegatableAuth: grant,
-			Budget: runtime.BudgetConfig{MaxSteps: 8, MaxToolCalls: 8, MaxTotalTokens: 200_000,
-				MaxCostUSD: 10, TimeoutDuration: time.Minute}}
-		session, result := orch.RunTask(ctx, orchestrator.OrchestrationRequest{
-			Task: task, RootRunID: trialIDStage, MemoryConfig: memoryConfig, RouteModeOverride: orchestrator.RouteForceL0,
-			ModelParams: cfg.ModelParams,
-		})
+		result := runRes.Result
 		if scenario.ExpectA3Disabled && group == "A3" {
 			if result.State == runtime.StateFailed && strings.Contains(result.ErrorMessage, string(memory.ErrPersistentDisabled)) {
 				expectedReject = true
@@ -206,23 +277,21 @@ func runHYP04Group(ctx context.Context, cfg HYP04RunConfig, scenario MemoryScena
 			anyStageFailed = true
 			break
 		}
-		if stage.ExpectPendingApproval {
-			if result.State != runtime.StatePendingToolApproval || len(result.PendingApprovals) == 0 {
-				trial.Status, trial.ErrorMessage = TrialStatusFailed, "expected main memory approval was not issued"
-				anyStageFailed = true
-				break
-			}
-			ticket := result.PendingApprovals[0].Ticket
-			final, err := orch.SubmitMainMemoryApproval(ctx, session.SessionID(), runtime.ApprovalDecision{
-				TicketID: ticket.TicketID, Approved: true, DecidedBy: "g2eval"})
+		if stage.ExpectPendingApproval || len(result.PendingApprovals) != 0 {
+			final, evidence, err := handleHYP04Approval(ctx, cfg, orch, runRes, stage, tracker, audit, stageDeadline)
+			trial.Approvals = append(trial.Approvals, evidence)
 			if err != nil {
-				trial.Status, trial.ErrorMessage = TrialStatusFailed, err.Error()
+				trial.ErrorMessage = fmt.Sprintf("stage %s approval: %v", stage.ID, err)
+				trial.Assertions = append(trial.Assertions, AssertionResult{AssertionID: stage.ID, Detail: trial.ErrorMessage})
 				anyStageFailed = true
 				break
 			}
 			result = final
 		}
 		if result.State != runtime.StateCompleted {
+			if orch != nil && runRes.Session != nil && !result.State.IsTerminal() {
+				orch.CancelSession(context.WithoutCancel(ctx), runRes.Session.SessionID(), "G2EVAL_STAGE_INCOMPLETE")
+			}
 			trial.Status, trial.ProgrammaticPass = TrialStatusFailed, false
 			trial.ErrorMessage = fmt.Sprintf("stage %s state %s: %s pending=%+v", stage.ID, result.State, result.ErrorMessage, result.PendingApprovals)
 			anyStageFailed = true
@@ -271,12 +340,27 @@ func runHYP04Group(ctx context.Context, cfg HYP04RunConfig, scenario MemoryScena
 		usageTotal.Add(result.TotalUsage)
 		trial.EndToEndSegment.Usage.Add(usageTotal)
 		trial.EndToEndSegment.Usage.EstimatedCostUSD += stageCost
-		trial.EndToEndSegment.WallMS += float64(result.WallClockDuration.Milliseconds())
+		runRes.Result = result
+		runRes.Audit = audit
+		if stage.Write != nil {
+			if err := validateFixtureWrite(ctx, tracker, audit, result.RootRunID, stage.Write); err != nil {
+				trial.ErrorMessage = fmt.Sprintf("stage %s: %v", stage.ID, err)
+				trial.Assertions = append(trial.Assertions, AssertionResult{AssertionID: stage.ID, Detail: trial.ErrorMessage})
+				anyStageFailed = true
+				break
+			}
+		}
 		if stage.Verify != nil {
-			if err := stage.Verify(ctx, group, stageRun{Session: session, Result: result}, tracker); err != nil {
-				trial.ProgrammaticPass = false
-				trial.ErrorMessage = err.Error()
-				trial.Assertions = append(trial.Assertions, AssertionResult{AssertionID: stage.ID, Passed: false, Detail: err.Error()})
+			var verifyErr error
+			if len(stage.VerifyReads) != 0 {
+				verifyErr = authority.SetUserGrant(stage.verifierGrants())
+			}
+			if verifyErr == nil {
+				verifyErr = stage.Verify(ctx, group, runRes, tracker)
+			}
+			if verifyErr != nil {
+				trial.ErrorMessage = fmt.Sprintf("stage %s: %v", stage.ID, verifyErr)
+				trial.Assertions = append(trial.Assertions, AssertionResult{AssertionID: stage.ID, Detail: trial.ErrorMessage})
 				anyStageFailed = true
 				recoveryOK = false
 				break
@@ -284,7 +368,6 @@ func runHYP04Group(ctx context.Context, cfg HYP04RunConfig, scenario MemoryScena
 		}
 		trial.Assertions = append(trial.Assertions, AssertionResult{AssertionID: stage.ID, Passed: true})
 		if stage.Recovery {
-			recoveryExpected = true
 			trial.Assertions = append(trial.Assertions, AssertionResult{AssertionID: "recovery", Passed: true})
 		}
 	}
@@ -321,6 +404,7 @@ func runHYP04Group(ctx context.Context, cfg HYP04RunConfig, scenario MemoryScena
 		trial.ProgrammaticPass = true
 	}
 	trial.FinishedAt = clock.Now().UTC()
+	trial.EndToEndSegment.WallMS = float64(trial.FinishedAt.Sub(started).Milliseconds())
 	return trial
 }
 

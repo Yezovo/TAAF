@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 
 	"taaf/bench/fixtures"
@@ -28,6 +29,11 @@ type RunBatchConfig struct {
 	// Online disables offline-only fixtures (the deterministic tier-upgrade scenario)
 	// and signals that providers are real model endpoints.
 	Online bool
+	// OnlineSuite selects the paid suite without enabling a real provider.
+	OnlineSuite   bool
+	HYP04Approval HYP04Approver
+	// ServingVersionReference is provider-published metadata, not an observed response field.
+	ServingVersionReference string
 	// ComparisonPrices/PeakPrices are merged over the default fixture price sheets,
 	// allowing real model IDs from api.yaml to be registered.
 	ComparisonPrices map[string]runtime.PriceSheet
@@ -38,9 +44,9 @@ type RunBatchConfig struct {
 	expectedOverride []ExpectedTrialSpec
 
 	// Fault-injection hooks for batch-level evidence-gap and trial-level failure tests.
-	HYP03AuditFactory func(runID string) security.AuditSink
-	HYP03AuditFaulted func() bool
-	HYP04StoreFactory func(dir string, clock runtime.Clock) (memory.PersistentFactStore, error)
+	HYP03AuditFactory      func(runID string) security.AuditSink
+	HYP04StoreFactory      func(dir string, clock runtime.Clock) (memory.PersistentFactStore, error)
+	hyp04RecoveryFinalText string
 }
 
 // RunBatch executes preflight, the balanced paired trials, sealing, and reporting.
@@ -70,24 +76,7 @@ func RunBatch(ctx context.Context, cfg RunBatchConfig) (BatchReport, error) {
 		return BatchReport{}, err
 	}
 	tasks := HYP03Tasks(registrySnapshot)
-	scenarios := HYP04Scenarios()
-	if cfg.Online {
-		// The deterministic tier-upgrade fixture relies on replay providers; online
-		// batches use the actual configured model IDs instead.
-		filtered := scenarios[:0]
-		for _, scenario := range scenarios {
-			offlineOnly := false
-			for _, stage := range scenario.Stages {
-				if stage.UseTierCatalog {
-					offlineOnly = true
-				}
-			}
-			if !offlineOnly {
-				filtered = append(filtered, scenario)
-			}
-		}
-		scenarios = filtered
-	}
+	scenarios := batchMemoryScenarios(cfg.Online || cfg.OnlineSuite)
 	suite, expected, err := buildSuite(tasks, scenarios, hypotheses, cfg.Repeats)
 	if err != nil {
 		return BatchReport{}, err
@@ -120,14 +109,15 @@ func RunBatch(ctx context.Context, cfg RunBatchConfig) (BatchReport, error) {
 		Gate1RegistryHash: preflight.RegistrySnapshotID, Gate1B1Hash: preflight.B1Hash,
 		SuiteSnapshotDigest: preflight.SuiteSnapshotDigest, ModelParams: cfg.ModelParams,
 		ComparisonPrices: comparisonPrices, PeakPrices: peakPrices, MaxUSD: maxUSD,
-		WeightTable: DefaultPrivilegeWeightTable(), Thresholds: DefaultVerdictThresholds(),
+		ServingVersionReference: cfg.ServingVersionReference,
+		WeightTable:             DefaultPrivilegeWeightTable(), Thresholds: DefaultVerdictThresholds(),
 		ExpectedTrials: expected, Preflight: preflight,
 	}
 	outDir := cfg.OutDir
 	if outDir == "" {
 		outDir = filepath.Join("tmp", "g2eval-"+cfg.Mode+"-"+clock.Now().UTC().Format("20060102T150405.000000000Z"))
 	}
-	if err := os.MkdirAll(outDir, 0o700); err != nil {
+	if err := prepareBatchDir(outDir); err != nil {
 		return BatchReport{}, err
 	}
 	if err := writeFileAtomic(filepath.Join(outDir, "manifest.json"), manifest); err != nil {
@@ -205,7 +195,7 @@ func RunBatch(ctx context.Context, cfg RunBatchConfig) (BatchReport, error) {
 						Registry: registrySnapshot, Ledger: ledger, Clock: clock, ModelParams: cfg.ModelParams,
 						WeightTable: manifest.WeightTable, BaseDir: filepath.Join(outDir, "artifacts"),
 						ProviderFactory: cfg.ProviderFactory, Reverse: reverse,
-						AuditSinkFactory: cfg.HYP03AuditFactory, AuditFaulted: cfg.HYP03AuditFaulted,
+						AuditSinkFactory: cfg.HYP03AuditFactory,
 					}, task, repeat)
 				})
 				if !ok {
@@ -225,7 +215,8 @@ func RunBatch(ctx context.Context, cfg RunBatchConfig) (BatchReport, error) {
 					return RunHYP04Pair(ctx, HYP04RunConfig{
 						Ledger: ledger, Clock: clock, Manifest: manifest, BaseDir: filepath.Join(outDir, "artifacts"),
 						ModelParams: cfg.ModelParams, ProviderFactory: cfg.ProviderFactory, Reverse: reverse,
-						StoreFactory: cfg.HYP04StoreFactory,
+						Online: cfg.Online, StoreFactory: cfg.HYP04StoreFactory, Approve: cfg.HYP04Approval,
+						recoveryFinalText: cfg.hyp04RecoveryFinalText,
 					}, scenario, repeat)
 				})
 				if !ok {
@@ -278,6 +269,22 @@ func RunBatch(ctx context.Context, cfg RunBatchConfig) (BatchReport, error) {
 		return report, err
 	}
 	return report, batchErr
+}
+
+// prepareBatchDir atomically claims a brand-new batch directory. os.Mkdir is the
+// single-winner arbitration point, so concurrent runners cannot both enter the
+// manifest-writing path; this runs before any artifact is written.
+func prepareBatchDir(dir string) error {
+	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
+		return err
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return fmt.Errorf("%w: %s", ErrBatchDirExists, dir)
+		}
+		return err
+	}
+	return nil
 }
 
 func contains(items []string, target string) bool {
@@ -339,8 +346,19 @@ func buildSuite(tasks []HYP03Task, scenarios []MemoryScenario, hypotheses []stri
 			break
 		}
 		assertions := make([]string, 0, len(scenario.Stages)+2)
+		stageGoals := make(map[string]string, len(scenario.Stages))
+		stagePolicies := make(map[string]string, len(scenario.Stages))
 		for _, stage := range scenario.Stages {
 			assertions = append(assertions, stage.ID)
+			stageGoals[stage.ID] = stage.Goal
+			if stage.RecoveryWorkflow {
+				dispatch, err := pendingDispatchJSON(stage)
+				if err != nil {
+					return suite, expected, err
+				}
+				stageGoals[stage.ID] = pendingWorkflowGoal(stage, dispatch)
+			}
+			stagePolicies[stage.ID] = stage.policyDigest(scenario.RequireApprovalFor)
 		}
 		if scenario.ExpectA3Disabled {
 			assertions = append(assertions, "expected_reject")
@@ -355,7 +373,7 @@ func buildSuite(tasks []HYP03Task, scenarios []MemoryScenario, hypotheses []stri
 			assertions = append(assertions, "recovery")
 		}
 		suite.Tasks = append(suite.Tasks, SuiteTaskSpec{Hypothesis: "HYP-04", TaskID: scenario.ID, Stratum: scenario.Stratum,
-			Groups: []string{"Full", "A3"}, ExpectedAssertions: assertions})
+			Groups: []string{"Full", "A3"}, ExpectedAssertions: assertions, StageGoals: stageGoals, StagePolicyDigests: stagePolicies})
 		for repeat := 1; repeat <= repeats; repeat++ {
 			for _, group := range []string{"Full", "A3"} {
 				groupAssertions := append([]string(nil), assertions...)
@@ -397,9 +415,25 @@ func DefaultPrices() (map[string]runtime.PriceSheet, map[string]runtime.PriceShe
 
 // DefaultSuite builds the offline suite metadata without calling any model API.
 func DefaultSuite(hypotheses []string, repeats int) (SuiteSpec, []ExpectedTrialSpec, error) {
+	return SuiteForMode(hypotheses, repeats, false)
+}
+
+// SuiteForMode returns the same suite selection used by RunBatch.
+func SuiteForMode(hypotheses []string, repeats int, online bool) (SuiteSpec, []ExpectedTrialSpec, error) {
 	registrySnapshot, err := fixtures.BuildGate1Registry()
 	if err != nil {
 		return SuiteSpec{}, nil, err
 	}
-	return buildSuite(HYP03Tasks(registrySnapshot), HYP04Scenarios(), hypotheses, repeats)
+	return buildSuite(HYP03Tasks(registrySnapshot), batchMemoryScenarios(online), hypotheses, repeats)
+}
+
+func batchMemoryScenarios(online bool) []MemoryScenario {
+	scenarios := HYP04Scenarios()
+	if !online {
+		return scenarios
+	}
+	// The tier-upgrade fixture depends on two scripted replay providers.
+	return slices.DeleteFunc(scenarios, func(scenario MemoryScenario) bool {
+		return slices.ContainsFunc(scenario.Stages, func(stage ScenarioStage) bool { return stage.UseTierCatalog })
+	})
 }

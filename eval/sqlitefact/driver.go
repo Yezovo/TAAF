@@ -3,12 +3,20 @@ package sqlitefact
 import (
 	"database/sql"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 
 	_ "modernc.org/sqlite"
 )
+
+// sqliteFileURI builds a SQLite file URI with the path component percent-encoded
+// so spaces, '#', '?' and '%' cannot be misparsed as URI syntax.
+func sqliteFileURI(dbPath string) string {
+	u := url.URL{Path: filepath.ToSlash(dbPath)}
+	return "file:" + u.EscapedPath()
+}
 
 // sqliteSchema contains the normalized tables required for full
 // memory.PersistentFactStore / memory.MemoryArtifactStore contract equivalence.
@@ -123,7 +131,7 @@ func openSQLiteDB(dbPath string) (*sql.DB, error) {
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
 		return nil, fmt.Errorf("create sqlite dir: %w", err)
 	}
-	dsn := "file:" + filepath.ToSlash(dbPath) +
+	dsn := sqliteFileURI(dbPath) +
 		"?_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=foreign_keys(ON)&_pragma=busy_timeout(5000)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -147,7 +155,7 @@ func openSQLiteDB(dbPath string) (*sql.DB, error) {
 // openSQLiteReadOnly opens a brand-new independent read-only connection used to
 // inspect the committed snapshot after an uncertain tx.Commit() error.
 func openSQLiteReadOnly(dbPath string) (*sql.DB, error) {
-	dsn := "file:" + filepath.ToSlash(dbPath) + "?mode=ro&_pragma=busy_timeout(5000)"
+	dsn := sqliteFileURI(dbPath) + "?mode=ro&_pragma=busy_timeout(5000)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite (read-only) %q: %w", dbPath, err)

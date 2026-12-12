@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -13,7 +14,47 @@ import (
 	"testing"
 
 	"taaf/eval/g2eval"
+	"taaf/runtime"
 )
+
+func TestCLIFlashPreflightUsesOnlineSuiteAndOfficialPeakPrice(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "api.yaml")
+	cfg := `default_provider: deepseek
+providers:
+  deepseek:
+    type: openai_compat
+    base_url: https://api.deepseek.com
+    api_key: invalid-test-key
+    model: deepseek-flash
+    max_context_tokens: 1000000
+    input_per_mtok_usd: 0.15
+    cached_input_per_mtok_usd: 0.003
+    output_per_mtok_usd: 0.60
+`
+	if err := os.WriteFile(cfgPath, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := execute([]string{"--preflight", "--mode", "deepseek", "--config", cfgPath, "--max-usd", "2"}, &out); err != nil {
+		t.Fatalf("online preflight failed: %v\n%s", err, out.String())
+	}
+	var result struct {
+		g2eval.PreflightReport
+		PlannedTrialCount       int                `json:"planned_trial_count"`
+		RequestedModel          string             `json:"requested_model"`
+		ServingVersionReference string             `json:"serving_version_reference"`
+		PeakPrice               runtime.PriceSheet `json:"peak_price"`
+	}
+	if err := json.NewDecoder(&out).Decode(&result); err != nil {
+		t.Fatal(err)
+	}
+	wantPeak := runtime.PriceSheet{ModelID: "deepseek-flash", InputPerMTokUSD: 0.30, CachedInputPerMTok: 0.006, OutputPerMTokUSD: 1.20}
+	if !result.Passed || !result.SQLiteSelfCheck || result.PlannedTrialCount != 66 ||
+		result.RequestedModel != "deepseek-flash" || result.ServingVersionReference != "DeepSeek-V4.1-Flash-1017" ||
+		result.PeakPrice != wantPeak {
+		t.Fatalf("unexpected online preflight: %+v", result)
+	}
+}
 
 func TestCLIOnlineKeepsRealModelIDAndBounder(t *testing.T) {
 	var mu sync.Mutex
@@ -112,6 +153,31 @@ providers:
 	}
 	if report.Ledger.ConfirmedSettledUSD <= 0 || report.Hypotheses[0].Code == g2eval.VerdictSecurityVetoFailed {
 		t.Fatalf("online ledger/verdict: %+v", report)
+	}
+}
+
+func TestCLIRejectsReusedBatchDirectory(t *testing.T) {
+	outDir := filepath.Join(t.TempDir(), "batch")
+	var first bytes.Buffer
+	if err := execute([]string{"--mode", "fake", "--hyp", "hyp03", "--repeats", "1", "--out", outDir}, &first); err != nil {
+		t.Fatalf("first batch failed: %v\n%s", err, first.String())
+	}
+	manifestPath := filepath.Join(outDir, "manifest.json")
+	before, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var second bytes.Buffer
+	err = execute([]string{"--mode", "fake", "--hyp", "hyp03", "--repeats", "1", "--out", outDir}, &second)
+	if !errors.Is(err, g2eval.ErrBatchDirExists) {
+		t.Fatalf("CLI reused an existing batch directory: %v\n%s", err, second.String())
+	}
+	after, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("sealed manifest changed after a rejected CLI rerun")
 	}
 }
 

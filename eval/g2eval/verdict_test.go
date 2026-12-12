@@ -206,6 +206,31 @@ func hyp04Pairs(task, stratum string, a3Ops, fullOps, a3Disk, fullDisk int64, fu
 	return trials
 }
 
+func TestVerdictHYP04StableCostAndRepeatAggregation(t *testing.T) {
+	const stratum = "non_persistent_stateless"
+	manifest := baseManifest("deepseek", "HYP-04", map[string]string{"one": stratum, "two": stratum, "three": stratum}, 3)
+	costs := []float64{0.00000981, 0.00041472, 0.001006428, 0.00000003, 0.000597081, 0.000005139, 0.00031, 0.0002, 0.000001}
+	var trials []TrialRecord
+	for i, task := range []string{"one", "two", "three"} {
+		for repeat := 1; repeat <= 3; repeat++ {
+			base := hyp04Trial(task, stratum, "A3", repeat, 14, 100, true)
+			treatment := hyp04Trial(task, stratum, "Full", repeat, int64(i+repeat), 60, true)
+			base.EndToEndSegment.Usage.EstimatedCostUSD = costs[i*3+repeat-1]
+			treatment.EndToEndSegment.Usage.EstimatedCostUSD = base.EndToEndSegment.Usage.EstimatedCostUSD * 1.02
+			trials = append(trials, base, treatment)
+		}
+	}
+	state := sealedState()
+	want := EvaluateBatch(manifest, state, nil, nil, trials)
+	for i := 0; i < 32; i++ {
+		got := EvaluateBatch(manifest, state, nil, nil, trials)
+		got.GeneratedAt = want.GeneratedAt
+		if !reflect.DeepEqual(want, got) {
+			t.Fatalf("cost or repeat statistics changed between evaluations: want %+v, got %+v", want.Hypotheses, got.Hypotheses)
+		}
+	}
+}
+
 func TestVerdictHYP04StorageThresholds(t *testing.T) {
 	manifest := baseManifest("deepseek", "HYP-04", map[string]string{"T1": "non_persistent_stateless"}, 3)
 	report := EvaluateBatch(manifest, sealedState(), nil, nil, hyp04Pairs("T1", "non_persistent_stateless", 100, 50, 0, 0, true))

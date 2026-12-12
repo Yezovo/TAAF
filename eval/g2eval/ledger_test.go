@@ -487,6 +487,174 @@ func TestLedgerGuardedProviderStageIsolation(t *testing.T) {
 	}
 }
 
+func TestLedgerRejectsDuplicateReservationID(t *testing.T) {
+	dir := t.TempDir()
+	peak := runtime.PriceSheet{ModelID: "tier-a", InputPerMTokUSD: 0.3, CachedInputPerMTok: 0.003, OutputPerMTokUSD: 1.2}
+	manifest := ledgerManifest(t, dir, 2.0, map[string]runtime.PriceSheet{"tier-a": peak}, map[string]runtime.PriceSheet{"tier-a": peak})
+	ledger, err := NewAtomicSpendLedger(dir, manifest, runtime.RealClock{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	type attempt struct {
+		reservation Reservation
+		err         error
+	}
+	results := make(chan attempt, 2)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			provider := ledgerProvider("tier-a", defaultLedgerCaps(), peak, 100, 1000)
+			<-start
+			reservation, err := ledger.AdmitAndReserve(ctx, ReserveRequest{ReservationID: "duplicate-reservation",
+				TrialID: fmt.Sprintf("trial-%d", i), Group: "A1", Stage: "execution", Provider: provider,
+				Messages: []runtime.Message{{Role: "user", Text: fmt.Sprintf("call-%d", i)}},
+				Params:   runtime.ModelParams{MaxOutputTokens: 100}})
+			results <- attempt{reservation: reservation, err: err}
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+	close(results)
+	var admitted []Reservation
+	duplicates := 0
+	for result := range results {
+		switch {
+		case result.err == nil:
+			admitted = append(admitted, result.reservation)
+		case errors.Is(result.err, ErrDuplicateReservation):
+			duplicates++
+		default:
+			t.Fatalf("unexpected duplicate-reservation outcome: %v", result.err)
+		}
+	}
+	if len(admitted) != 1 || duplicates != 1 {
+		t.Fatalf("same-ID concurrent reservations admitted %d (duplicates %d), want exactly one", len(admitted), duplicates)
+	}
+	if err := ledger.AcquireDispatchPermit(ctx, admitted[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := ledger.Settle(ctx, admitted[0].ID, runtime.ModelResponse{ActualModel: "tier-a",
+		Usage: runtime.UsageMetrics{PromptTokens: 100, CandidatesTokens: 10, TotalTokens: 110}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	before, err := ledger.Summary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventsBefore, err := ledger.Events()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A settled reservation ID must remain unusable for a later call.
+	if _, err := ledger.AdmitAndReserve(ctx, ReserveRequest{ReservationID: "duplicate-reservation", TrialID: "trial-late",
+		Group: "A1", Stage: "execution", Provider: ledgerProvider("tier-a", defaultLedgerCaps(), peak, 100, 1000),
+		Messages: []runtime.Message{{Role: "user", Text: "late"}}, Params: runtime.ModelParams{MaxOutputTokens: 100}}); !errors.Is(err, ErrDuplicateReservation) {
+		t.Fatalf("settled reservation ID was reused: %v", err)
+	}
+	eventsAfter, err := ledger.Events()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(eventsAfter) != len(eventsBefore) {
+		t.Fatalf("duplicate reservation appended events: %d -> %d", len(eventsBefore), len(eventsAfter))
+	}
+	after, err := ledger.Summary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if math.Abs(after.ConfirmedSettledUSD-before.ConfirmedSettledUSD) > 1e-12 || after.ConfirmedSettledUSD <= 0 {
+		t.Fatalf("duplicate reservation changed settled cost: before=%+v after=%+v", before, after)
+	}
+	if after.ConfirmedSettledUSD > manifest.MaxUSD+1e-12 {
+		t.Fatalf("settled cost exceeded the batch cap: %+v", after)
+	}
+	reserves := 0
+	for _, event := range eventsAfter {
+		if event.EventType == SpendEventReserve && event.ReservationID == "duplicate-reservation" {
+			reserves++
+		}
+	}
+	if reserves != 1 {
+		t.Fatalf("duplicate reservation produced %d RESERVE events, want 1", reserves)
+	}
+}
+
+func TestLedgerDuplicateReservationAcrossInstances(t *testing.T) {
+	dir := t.TempDir()
+	peak := runtime.PriceSheet{ModelID: "tier-a", InputPerMTokUSD: 0.3, CachedInputPerMTok: 0.003, OutputPerMTokUSD: 1.2}
+	manifest := ledgerManifest(t, dir, 2.0, map[string]runtime.PriceSheet{"tier-a": peak}, map[string]runtime.PriceSheet{"tier-a": peak})
+	first, err := NewAtomicSpendLedger(dir, manifest, runtime.RealClock{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := NewAtomicSpendLedger(dir, manifest, runtime.RealClock{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	request := ReserveRequest{ReservationID: "cross-instance", TrialID: "trial-1", Group: "A1", Stage: "execution",
+		Provider: ledgerProvider("tier-a", defaultLedgerCaps(), peak, 100, 1000),
+		Messages: []runtime.Message{{Role: "user", Text: "first"}}, Params: runtime.ModelParams{MaxOutputTokens: 100}}
+	reservation, err := first.AdmitAndReserve(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := first.AcquireDispatchPermit(ctx, reservation.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Settle(ctx, reservation.ID, runtime.ModelResponse{ActualModel: "tier-a",
+		Usage: runtime.UsageMetrics{PromptTokens: 100, CandidatesTokens: 10, TotalTokens: 110}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	before, err := first.Summary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.TrialID = "trial-2"
+	request.Messages = []runtime.Message{{Role: "user", Text: "second"}}
+	if _, err := second.AdmitAndReserve(ctx, request); !errors.Is(err, ErrDuplicateReservation) {
+		t.Fatalf("second ledger instance reused reservation ID: %v", err)
+	}
+	// The second instance's batch lock reload must also see only one RESERVE.
+	events, err := second.Events()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reserves := 0
+	for _, event := range events {
+		if event.EventType == SpendEventReserve && event.ReservationID == "cross-instance" {
+			reserves++
+		}
+	}
+	after, err := second.Summary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reserves != 1 || after.ConfirmedSettledUSD != before.ConfirmedSettledUSD || after.ConfirmedSettledUSD > manifest.MaxUSD {
+		t.Fatalf("duplicate cross-instance reserve changed conservation: reserves=%d before=%+v after=%+v", reserves, before, after)
+	}
+}
+
+func TestSpendLedgerIntegrityErrors(t *testing.T) {
+	events := []SpendEvent{
+		{Seq: 1, EventType: SpendEventReserve, ReservationID: "r1"},
+		{Seq: 2, EventType: SpendEventReserve, ReservationID: "r1"},
+		{Seq: 3, EventType: SpendEventDispatchPermitted, ReservationID: "unknown"},
+		{Seq: 4, EventType: SpendEventSettle, ReservationID: "r1"},
+	}
+	errs := spendLedgerIntegrityErrors(events)
+	joined := fmt.Sprint(errs)
+	for _, want := range []string{"duplicates RESERVE", "permits reservation", "settles reservation"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("integrity errors %v missing %q", errs, want)
+		}
+	}
+}
+
 // TestLedgerHelperProcess is the child entry point for the companion-file evidence gap test.
 func TestLedgerHelperProcess(t *testing.T) {
 	phase := os.Getenv("TAAF_LEDGER_PHASE")

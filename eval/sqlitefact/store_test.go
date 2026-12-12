@@ -49,9 +49,13 @@ type storeFixture struct {
 
 func newStoreFixture(t *testing.T) *storeFixture {
 	t.Helper()
+	return newStoreFixtureAt(t, t.TempDir())
+}
+
+func newStoreFixtureAt(t *testing.T, dir string) *storeFixture {
+	t.Helper()
 	ctx := context.Background()
 	clock := runtime.NewFakeClock(time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC))
-	dir := t.TempDir()
 	store, err := NewSQLiteFactStore(filepath.Join(dir, "facts"), clock)
 	if err != nil {
 		t.Fatal(err)
@@ -142,6 +146,53 @@ func TestSQLiteFactStoreWriteReadAndMetrics(t *testing.T) {
 		AuthorizeKey: permitMemoryRead, AuditRead: auditMemoryRead})
 	if err != nil || !found || snap.Fact.Value["s"] != "v" {
 		t.Fatalf("reopened read failed: %+v %t %v", snap, found, err)
+	}
+}
+
+func TestSQLiteFileURIEncodesReservedCharacters(t *testing.T) {
+	uri := sqliteFileURI(filepath.Join("base dir", "a b#c%d?e.sqlite"))
+	for _, want := range []string{"file:", "%20", "%23", "%25", "%3F"} {
+		if !strings.Contains(uri, want) {
+			t.Fatalf("file URI %q is missing encoding %q", uri, want)
+		}
+	}
+	if strings.ContainsAny(uri, " #?") {
+		t.Fatalf("file URI retained unescaped reserved characters: %q", uri)
+	}
+}
+
+func TestSQLiteFactStoreEncodesFileURIPath(t *testing.T) {
+	base := filepath.Join(t.TempDir(), "store #1%2 dir")
+	f := newStoreFixtureAt(t, base)
+	ctx := context.Background()
+	request := f.stageWrite(t, "uri-op", "docs/fact", map[string]any{"v": "uri"}, nil)
+	outcome, err := f.store.WriteFact(ctx, request)
+	if err != nil || !outcome.Committed {
+		t.Fatalf("write under encoded path failed: %+v %v", outcome, err)
+	}
+	if snap, found, err := f.store.ReadFactWithProof(ctx, memory.FactReadRequest{Scope: f.scope, Key: "docs/fact",
+		AuthorizeKey: permitMemoryRead, AuditRead: auditMemoryRead}); err != nil || !found || snap.Fact.Value["v"] != "uri" {
+		t.Fatalf("read under encoded path failed: %t %v", found, err)
+	}
+	if err := f.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := NewSQLiteFactStore(filepath.Join(base, "facts"), f.clock)
+	if err != nil {
+		t.Fatalf("reopen under encoded path failed: %v", err)
+	}
+	defer reopened.Close()
+	if snap, found, err := reopened.ReadFactWithProof(ctx, memory.FactReadRequest{Scope: f.scope, Key: "docs/fact",
+		AuthorizeKey: permitMemoryRead, AuditRead: auditMemoryRead}); err != nil || !found || snap.Fact.Value["v"] != "uri" {
+		t.Fatalf("reopened read under encoded path failed: %t %v", found, err)
+	}
+	ro, err := openSQLiteReadOnly(filepath.Join(base, "facts", "facts.sqlite"))
+	if err != nil {
+		t.Fatalf("read-only open under encoded path failed: %v", err)
+	}
+	defer ro.Close()
+	if err := ro.PingContext(ctx); err != nil {
+		t.Fatalf("read-only ping under encoded path failed: %v", err)
 	}
 }
 

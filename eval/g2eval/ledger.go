@@ -33,6 +33,8 @@ var (
 	ErrLedgerCorrupt            = errors.New("G2EVAL_LEDGER_CORRUPT")
 	ErrBudgetVerificationFailed = errors.New("G2EVAL_BUDGET_VERIFICATION_FAILED")
 	ErrUnknownReservation       = errors.New("G2EVAL_UNKNOWN_RESERVATION")
+	ErrDuplicateReservation     = errors.New("G2EVAL_DUPLICATE_RESERVATION")
+	ErrBatchDirExists           = errors.New("G2EVAL_BATCH_DIR_EXISTS")
 )
 
 // Reservation is the in-memory projection of one outbound call's permit state.
@@ -368,6 +370,12 @@ func (l *AtomicSpendLedger) AdmitAndReserve(ctx context.Context, req ReserveRequ
 		if l.state.BatchBlocked {
 			return ErrBatchBlocked
 		}
+		if req.ReservationID == "" {
+			return fmt.Errorf("%w: empty reservation id", ErrBudgetVerificationFailed)
+		}
+		if _, exists := l.reservations[req.ReservationID]; exists {
+			return fmt.Errorf("%w: %s", ErrDuplicateReservation, req.ReservationID)
+		}
 		if req.Provider == nil || req.Params.MaxOutputTokens <= 0 {
 			return fmt.Errorf("%w: provider or max output tokens missing", ErrBudgetVerificationFailed)
 		}
@@ -649,8 +657,7 @@ func (l *AtomicSpendLedger) MarkEvidenceGap(ctx context.Context, reason string) 
 		if err := l.appendEventLocked(SpendEvent{EventType: SpendEventEvidenceGap, BlockReason: reason}); err != nil {
 			return err
 		}
-		l.state.EvidenceGap = true
-		l.state.EvidenceGapReasons = append(l.state.EvidenceGapReasons, reason)
+		// applyEventLocked already marks the gap and records the reason exactly once.
 		return l.persistStateLocked()
 	})
 }

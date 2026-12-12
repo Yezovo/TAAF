@@ -64,6 +64,7 @@ func loadBatchArtifacts(batchDir string) (BatchManifest, *BatchStateRecord, []Sp
 			break
 		}
 	}
+	integrityErrs = append(integrityErrs, spendLedgerIntegrityErrors(events)...)
 	trials, trialErrs := readJSONL[TrialRecord](filepath.Join(batchDir, "trials.jsonl"))
 	integrityErrs = append(integrityErrs, trialErrs...)
 	if state != nil {
@@ -94,9 +95,9 @@ func loadBatchArtifacts(batchDir string) (BatchManifest, *BatchStateRecord, []Sp
 			if state.LastSyncedTrialCount != len(trials) {
 				integrityErrs = append(integrityErrs, fmt.Sprintf("trial count mismatch: state %d, ledger %d", state.LastSyncedTrialCount, len(trials)))
 			}
-			if state.EvidenceGap {
-				integrityErrs = append(integrityErrs, state.EvidenceGapReasons...)
-			}
+			// EvidenceGapReasons are added by EvaluateBatch from the state record;
+			// duplicating them here would make replay reasons diverge from the
+			// initial report.
 		}
 	}
 	if manifest.Mode != "fake" && state != nil && state.Sealed {
@@ -121,6 +122,41 @@ func loadBatchArtifacts(batchDir string) (BatchManifest, *BatchStateRecord, []Sp
 		return manifest, nil, events, trials, integrityErrs, nil
 	}
 	return manifest, state, events, trials, integrityErrs, nil
+}
+
+// spendLedgerIntegrityErrors rejects duplicate RESERVE events and illegal
+// reservation state transitions so a tampered/replayed ledger cannot mask
+// double settlement during zero-API recomputation.
+func spendLedgerIntegrityErrors(events []SpendEvent) []string {
+	var errs []string
+	state := map[string]SpendEventType{}
+	for i, event := range events {
+		id := event.ReservationID
+		switch event.EventType {
+		case SpendEventReserve:
+			if _, exists := state[id]; exists {
+				errs = append(errs, fmt.Sprintf("spend ledger line %d duplicates RESERVE %q", i+1, id))
+				continue
+			}
+			state[id] = SpendEventReserve
+		case SpendEventDispatchPermitted:
+			if state[id] != SpendEventReserve {
+				errs = append(errs, fmt.Sprintf("spend ledger line %d permits reservation %q from invalid state", i+1, id))
+			}
+			state[id] = SpendEventDispatchPermitted
+		case SpendEventSettle:
+			if state[id] != SpendEventDispatchPermitted {
+				errs = append(errs, fmt.Sprintf("spend ledger line %d settles reservation %q from invalid state", i+1, id))
+			}
+			state[id] = SpendEventSettle
+		case SpendEventReleaseNotSent:
+			if state[id] != SpendEventReserve {
+				errs = append(errs, fmt.Sprintf("spend ledger line %d releases reservation %q from invalid state", i+1, id))
+			}
+			state[id] = SpendEventReleaseNotSent
+		}
+	}
+	return errs
 }
 
 func readJSONL[T any](path string) ([]T, []string) {

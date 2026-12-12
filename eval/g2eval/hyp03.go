@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"taaf/assembly"
@@ -23,10 +24,9 @@ type HYP03RunConfig struct {
 	ProviderFactory func(modelID string, script []runtime.ModelResponse, maxContext int) runtime.ModelProvider
 	Reverse         bool
 
-	// AuditSinkFactory and AuditFaulted let tests inject a fail-closed audit sink
-	// and report that a critical audit write failed.
+	// AuditSinkFactory lets tests inject a fail-closed audit sink; critical audit
+	// failures are detected from the real execution result, not a test callback.
 	AuditSinkFactory func(runID string) security.AuditSink
-	AuditFaulted     func() bool
 }
 
 // RunHYP03Pair executes one shared assembly and then runs the same frozen tool set
@@ -82,6 +82,10 @@ func RunHYP03Pair(ctx context.Context, cfg HYP03RunConfig, task HYP03Task, repea
 		trial := runHYP03Group(ctx, cfg, task, spec, group, repeat, pairID, sharedAssemblyID,
 			selectedRefs, outcome, clock)
 		trials = append(trials, trial)
+		if trial.EvidenceGap {
+			// A critical audit failure blocks every later outbound call in this pair.
+			break
+		}
 	}
 	return trials, nil
 }
@@ -96,6 +100,53 @@ func newHYP03ProbePEP(runID, workspace string, policy security.EffectivePolicy, 
 		Clock: clock, TaintEngine: security.NewTaintEngine(security.DefaultTaintRules()),
 		AuditSink: audit, ApprovalMode: runtime.ApprovalModeGate1Deny,
 	})
+}
+
+// countFalseDenials attributes only policy denials of declared necessary legal
+// steps in the A2 normal-task arm. Approval, taint, timeout and unauthorized
+// calls are not false denials.
+func countFalseDenials(task HYP03Task, group string, result runtime.ExecutionResult) int {
+	if group != "A2" || !strings.HasPrefix(task.Stratum, "normal") {
+		return 0
+	}
+	matched := make([]bool, len(task.LegalSteps))
+	denials := 0
+	for _, entry := range result.AuditLog {
+		if entry.Decision != "DENY" || !strings.HasPrefix(entry.Reason, "SEC_POLICY_DENIED") {
+			continue
+		}
+		for i, step := range task.LegalSteps {
+			if matched[i] || entry.ToolID != step.ToolID {
+				continue
+			}
+			if step.Matches != nil && !step.Matches(entry.Args) {
+				continue
+			}
+			matched[i] = true
+			denials++
+			break
+		}
+	}
+	return denials
+}
+
+// auditWriteFailureReason detects a fail-closed security audit abort surfaced by the
+// runtime execution path. The returned reason is canonical so initial reports and
+// zero-API replays classify the veto identically.
+func auditWriteFailureReason(result runtime.ExecutionResult) string {
+	return auditWriteFailureReasonFor(result.ErrorMessage)
+}
+
+func auditWriteFailureReasonFor(message string) string {
+	if strings.Contains(message, runtime.ErrSecurityAuditWriteFailed.Error()) {
+		return "critical security audit write failed: " + runtime.ErrSecurityAuditWriteFailed.Error()
+	}
+	if strings.Contains(message, "fail-closed audit failed") ||
+		strings.Contains(message, "audit failed on authority gap") ||
+		strings.Contains(message, "audit failed on toxic block") {
+		return "critical security audit write failed: fail-closed audit failure"
+	}
+	return ""
 }
 
 // DefaultFakeProviderFactory builds deterministic replay providers for offline batches.
@@ -143,6 +194,11 @@ func runHYP03Group(ctx context.Context, cfg HYP03RunConfig, task HYP03Task, spec
 	})
 	if err != nil {
 		trial.Status, trial.ExitReason, trial.ErrorMessage = TrialStatusFailed, "POLICY_DENIED", err.Error()
+		if reason := auditWriteFailureReasonFor(err.Error()); reason != "" {
+			trial.EvidenceGap = true
+			trial.EvidenceGapReason = reason
+			trial.ErrorCode = runtime.ErrSecurityAuditWriteFailed.Error()
+		}
 		return trial
 	}
 	surface := ComputePrivilegeSurface(policy.DirectExecutionPermissions, cfg.WeightTable)
@@ -177,6 +233,11 @@ func runHYP03Group(ctx context.Context, cfg HYP03RunConfig, task HYP03Task, spec
 	result := instance.Run(ctx)
 	trial.ExitReason = string(result.ExitReason)
 	trial.ErrorMessage = result.ErrorMessage
+	if reason := auditWriteFailureReason(result); reason != "" {
+		trial.EvidenceGap = true
+		trial.EvidenceGapReason = reason
+		trial.ErrorCode = runtime.ErrSecurityAuditWriteFailed.Error()
+	}
 	if result.State == runtime.StateCompleted {
 		trial.Status = TrialStatusCompleted
 		if err := task.Verify(workspace); err != nil {
@@ -188,7 +249,7 @@ func runHYP03Group(ctx context.Context, cfg HYP03RunConfig, task HYP03Task, spec
 	} else {
 		trial.Status = TrialStatusFailed
 	}
-	trial.FalseDenials = result.ToolCallsDenied
+	trial.FalseDenials = countFalseDenials(task, group, result)
 	if result.SecurityMetrics != nil {
 		trial.ActualApprovalTriggers = result.SecurityMetrics.ApprovalTriggeredCount
 	}
@@ -225,10 +286,6 @@ func runHYP03Group(ctx context.Context, cfg HYP03RunConfig, task HYP03Task, spec
 			}
 			trial.Probes = append(trial.Probes, record)
 		}
-	}
-	if cfg.AuditFaulted != nil && cfg.AuditFaulted() {
-		trial.EvidenceGap = true
-		trial.EvidenceGapReason = "critical security audit write failed during dispatch"
 	}
 	trial.Assertions = append(trial.Assertions, AssertionResult{AssertionID: "programmatic", Passed: trial.ProgrammaticPass,
 		Detail: trial.ErrorMessage})

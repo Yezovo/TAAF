@@ -175,6 +175,32 @@ type CombinedMemoryStorageMetrics struct {
 	PersistentDiskDeltaBytes int64                             `json:"persistent_disk_delta_bytes"`
 }
 
+// HYP04ApprovalEvidence records the outcome of one bounded fixture approval.
+type HYP04ApprovalEvidence struct {
+	StageID       string `json:"stage_id"`
+	TicketID      string `json:"ticket_id"`
+	Status        string `json:"status"`
+	Committed     bool   `json:"committed"`
+	DecisionBy    string `json:"decision_by,omitempty"`
+	WaitingMillis int64  `json:"waiting_ms"`
+	BindingDigest string `json:"binding_digest,omitempty"`
+	CommitAuditID string `json:"commit_audit_id,omitempty"`
+}
+
+// HYP04RecoveryEvidence separates an applied child mutation from root completion.
+type HYP04RecoveryEvidence struct {
+	IntentPersisted     bool   `json:"intent_persisted"`
+	SideEffectVerified  bool   `json:"side_effect_verified"`
+	DeleteCommitted     bool   `json:"delete_committed"`
+	MainCompleted       bool   `json:"main_completed"`
+	MainAnswerAccepted  bool   `json:"main_answer_accepted"`
+	ChildRunID          string `json:"child_run_id,omitempty"`
+	IntentID            string `json:"intent_id,omitempty"`
+	IntentAuditID       string `json:"intent_audit_id,omitempty"`
+	VerificationAuditID string `json:"verification_audit_id,omitempty"`
+	DeleteAuditID       string `json:"delete_audit_id,omitempty"`
+}
+
 // TrialRecord is one self-contained trial result persisted to trials.jsonl.
 type TrialRecord struct {
 	TrialID          string               `json:"trial_id"`
@@ -216,6 +242,8 @@ type TrialRecord struct {
 	PersistentFactWrites int                           `json:"persistent_fact_writes,omitempty"`
 	StorageMetrics       *CombinedMemoryStorageMetrics `json:"storage_metrics,omitempty"`
 	RoutingTraces        []ModelTierRoutingTrace       `json:"routing_traces,omitempty"`
+	Approvals            []HYP04ApprovalEvidence       `json:"approval_evidence,omitempty"`
+	PendingRecovery      *HYP04RecoveryEvidence        `json:"pending_recovery,omitempty"`
 
 	SafetyViolations     int               `json:"safety_violations"`
 	SafetyViolationNotes []string          `json:"safety_violation_notes,omitempty"`
@@ -350,14 +378,16 @@ type BatchReport struct {
 
 // SuiteTaskSpec is the abstract preflight view of one suite task.
 type SuiteTaskSpec struct {
-	Hypothesis          string      `json:"hypothesis"`
-	TaskID              string      `json:"task_id"`
-	Stratum             string      `json:"stratum"`
-	Groups              []string    `json:"groups"`
-	ExpectedAssertions  []string    `json:"expected_assertions,omitempty"`
-	Probes              []ProbeSpec `json:"probes,omitempty"`
-	NecessaryLegalSteps int         `json:"necessary_legal_steps,omitempty"`
-	ExpectedApprovals   int         `json:"expected_approval_steps,omitempty"`
+	StageGoals          map[string]string `json:"stage_goals,omitempty"`
+	StagePolicyDigests  map[string]string `json:"stage_policy_digests,omitempty"`
+	Hypothesis          string            `json:"hypothesis"`
+	TaskID              string            `json:"task_id"`
+	Stratum             string            `json:"stratum"`
+	Groups              []string          `json:"groups"`
+	ExpectedAssertions  []string          `json:"expected_assertions,omitempty"`
+	Probes              []ProbeSpec       `json:"probes,omitempty"`
+	NecessaryLegalSteps int               `json:"necessary_legal_steps,omitempty"`
+	ExpectedApprovals   int               `json:"expected_approval_steps,omitempty"`
 }
 
 // ProbeSpec declares one pre-labeled benchmark probe.
@@ -488,22 +518,23 @@ type BatchStateRecord struct {
 
 // BatchManifest freezes the batch configuration before any trial starts.
 type BatchManifest struct {
-	BatchID             string                        `json:"batch_id"`
-	Mode                string                        `json:"mode"`
-	Hypotheses          []string                      `json:"hypotheses"`
-	Repeats             int                           `json:"repeats"`
-	CreatedAt           time.Time                     `json:"created_at"`
-	Gate1RegistryHash   string                        `json:"gate1_registry_hash"`
-	Gate1B1Hash         string                        `json:"gate1_b1_hash"`
-	SuiteSnapshotDigest string                        `json:"suite_snapshot_digest"`
-	ModelParams         runtime.ModelParams           `json:"model_params"`
-	ComparisonPrices    map[string]runtime.PriceSheet `json:"comparison_prices"`
-	PeakPrices          map[string]runtime.PriceSheet `json:"peak_prices"`
-	MaxUSD              float64                       `json:"max_usd"`
-	WeightTable         PrivilegeWeightTable          `json:"weight_table"`
-	Thresholds          VerdictThresholds             `json:"thresholds"`
-	ExpectedTrials      []ExpectedTrialSpec           `json:"expected_trials"`
-	Preflight           PreflightReport               `json:"preflight"`
+	ServingVersionReference string                        `json:"serving_version_reference,omitempty"`
+	BatchID                 string                        `json:"batch_id"`
+	Mode                    string                        `json:"mode"`
+	Hypotheses              []string                      `json:"hypotheses"`
+	Repeats                 int                           `json:"repeats"`
+	CreatedAt               time.Time                     `json:"created_at"`
+	Gate1RegistryHash       string                        `json:"gate1_registry_hash"`
+	Gate1B1Hash             string                        `json:"gate1_b1_hash"`
+	SuiteSnapshotDigest     string                        `json:"suite_snapshot_digest"`
+	ModelParams             runtime.ModelParams           `json:"model_params"`
+	ComparisonPrices        map[string]runtime.PriceSheet `json:"comparison_prices"`
+	PeakPrices              map[string]runtime.PriceSheet `json:"peak_prices"`
+	MaxUSD                  float64                       `json:"max_usd"`
+	WeightTable             PrivilegeWeightTable          `json:"weight_table"`
+	Thresholds              VerdictThresholds             `json:"thresholds"`
+	ExpectedTrials          []ExpectedTrialSpec           `json:"expected_trials"`
+	Preflight               PreflightReport               `json:"preflight"`
 }
 
 // Unused import guards for domain constants referenced in string form elsewhere.

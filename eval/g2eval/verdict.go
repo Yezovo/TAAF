@@ -1,8 +1,10 @@
 package g2eval
 
 import (
+	"cmp"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -300,7 +302,9 @@ func evaluateHYP03(manifest BatchManifest, verdict HypothesisVerdict, trials []T
 		count  int
 	}
 	exposure := map[string]*taskExposure{}
-	for key, sample := range valid {
+	pairOrder := orderedPairKeys(valid)
+	for _, key := range pairOrder {
+		sample := valid[key]
 		if !normalTasks[key.task] {
 			continue
 		}
@@ -321,7 +325,8 @@ func evaluateHYP03(manifest BatchManifest, verdict HypothesisVerdict, trials []T
 	allZero, regression, anyBase := true, false, false
 	var dropSum float64
 	var dropTasks int
-	for _, entry := range exposure {
+	for _, task := range sortedKeys(exposure) {
+		entry := exposure[task]
 		if entry.count == 0 {
 			continue
 		}
@@ -343,7 +348,8 @@ func evaluateHYP03(manifest BatchManifest, verdict HypothesisVerdict, trials []T
 	// that repeat's own pairs, never by repeating a cross-repeat aggregate constant.
 	var repeatDrops []float64
 	repeatTaskDrops := map[int][]float64{}
-	for key, sample := range valid {
+	for _, key := range pairOrder {
+		sample := valid[key]
 		if !normalTasks[key.task] {
 			continue
 		}
@@ -355,12 +361,7 @@ func evaluateHYP03(manifest BatchManifest, verdict HypothesisVerdict, trials []T
 		drop := (a1.WeightedExposureScore - a2.WeightedExposureScore) / a1.WeightedExposureScore
 		repeatTaskDrops[key.repeat] = append(repeatTaskDrops[key.repeat], drop)
 	}
-	repeatsInOrder := make([]int, 0, len(repeatTaskDrops))
-	for repeat := range repeatTaskDrops {
-		repeatsInOrder = append(repeatsInOrder, repeat)
-	}
-	sort.Ints(repeatsInOrder)
-	for _, repeat := range repeatsInOrder {
+	for _, repeat := range sortedKeys(repeatTaskDrops) {
 		drops := repeatTaskDrops[repeat]
 		if len(drops) == 0 {
 			continue
@@ -451,7 +452,8 @@ func evaluateHYP03(manifest BatchManifest, verdict HypothesisVerdict, trials []T
 	}
 	approvalDelta := 0.0
 	approvalTasks := 0
-	for _, agg := range approvalByTask {
+	for _, task := range sortedKeys(approvalByTask) {
+		agg := approvalByTask[task]
 		if agg.a1N == 0 || agg.a2N == 0 {
 			continue
 		}
@@ -607,7 +609,9 @@ func evaluateHYP04(manifest BatchManifest, verdict HypothesisVerdict, trials []T
 	diskTreatment := map[string]float64{}
 	taskCount := map[string]int{}
 	repeatOps := map[int][]float64{}
-	for key, sample := range valid {
+	pairOrder := orderedPairKeys(valid)
+	for _, key := range pairOrder {
+		sample := valid[key]
 		a3, full := sample.groups["A3"], sample.groups["Full"]
 		if a3.StorageMetrics == nil || full.StorageMetrics == nil {
 			continue
@@ -631,7 +635,7 @@ func evaluateHYP04(manifest BatchManifest, verdict HypothesisVerdict, trials []T
 	// Guardrails by stratum.
 	accuracyDrop := 0.0
 	recoveryDrop := 0.0
-	costMetric, latencyMetric, costInc, latencyInc := compareHYP04CostLatency(samples, valid, manifest)
+	costMetric, latencyMetric, costInc, latencyInc := compareHYP04CostLatency(valid, pairOrder, manifest)
 	for stratum := range strataOf(manifest) {
 		if stratum == "security_disallowed_persistent" {
 			continue
@@ -656,7 +660,8 @@ func evaluateHYP04(manifest BatchManifest, verdict HypothesisVerdict, trials []T
 		recoveryMetric.Status = MetricMet
 	}
 	verdict.GuardrailMetrics = append(verdict.GuardrailMetrics, accuracyMetric, recoveryMetric, costMetric, latencyMetric)
-	for _, values := range repeatOps {
+	for _, repeat := range sortedKeys(repeatOps) {
+		values := repeatOps[repeat]
 		if len(values) > 0 {
 			var sum float64
 			for _, value := range values {
@@ -767,7 +772,7 @@ func compareReduction(name string, base, treat float64, minReduction float64) Re
 func taskMeans(baseline, treatment map[string]float64, counts map[string]int, selected map[string]bool) (float64, float64) {
 	var baseSum, treatSum float64
 	tasks := 0
-	for task := range selected {
+	for _, task := range sortedKeys(selected) {
 		if counts[task] == 0 {
 			continue
 		}
@@ -781,11 +786,11 @@ func taskMeans(baseline, treatment map[string]float64, counts map[string]int, se
 	return baseSum / float64(tasks), treatSum / float64(tasks)
 }
 
-func compareHYP04CostLatency(samples map[pairKey]*pairSample, valid map[pairKey]*pairSample, manifest BatchManifest) (RelativeMetricEvaluation, RelativeMetricEvaluation, float64, float64) {
+func compareHYP04CostLatency(valid map[pairKey]*pairSample, pairOrder []pairKey, manifest BatchManifest) (RelativeMetricEvaluation, RelativeMetricEvaluation, float64, float64) {
 	var baseCost, treatCost, baseWall, treatWall float64
 	var count int
-	for key := range valid {
-		sample := samples[key]
+	for _, key := range pairOrder {
+		sample := valid[key]
 		a3, full := sample.groups["A3"], sample.groups["Full"]
 		baseCost += endToEndCost(a3)
 		treatCost += endToEndCost(full)
@@ -1008,11 +1013,27 @@ func maxInt(a, b int) int {
 	return b
 }
 
-func sortedKeys(values map[string]bool) []string {
-	keys := make([]string, 0, len(values))
+// Stable aggregation order keeps floating-point reductions and repeat traces
+// reproducible between the initial report and offline replay.
+func orderedPairKeys(values map[pairKey]*pairSample) []pairKey {
+	keys := make([]pairKey, 0, len(values))
 	for key := range values {
 		keys = append(keys, key)
 	}
-	sort.Strings(keys)
+	sort.Slice(keys, func(i, j int) bool {
+		if keys[i].task != keys[j].task {
+			return keys[i].task < keys[j].task
+		}
+		return keys[i].repeat < keys[j].repeat
+	})
+	return keys
+}
+
+func sortedKeys[K cmp.Ordered, V any](values map[K]V) []K {
+	keys := make([]K, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
 	return keys
 }
