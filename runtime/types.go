@@ -38,12 +38,13 @@ type ToolCall struct {
 
 // ToolCallReply carries a tool execution output back to the model.
 type ToolCallReply struct {
-	MemoryPayload bool           `json:"memory_payload,omitempty"`
-	CallID        string         `json:"call_id"`
-	Name          string         `json:"name"`
-	Output        map[string]any `json:"output,omitempty"`
-	Error         string         `json:"error,omitempty"`
-	TrustLevel    TrustLevel     `json:"trust_level"`
+	VerifiedSideEffectOutcome SideEffectOutcome `json:"verified_side_effect_outcome,omitempty"`
+	MemoryPayload             bool              `json:"memory_payload,omitempty"`
+	CallID                    string            `json:"call_id"`
+	Name                      string            `json:"name"`
+	Output                    map[string]any    `json:"output,omitempty"`
+	Error                     string            `json:"error,omitempty"`
+	TrustLevel                TrustLevel        `json:"trust_level"`
 }
 
 // BudgetConfig defines hard resource limits shared across B0, B1, and A1.

@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
+
+	"taaf/memory"
 	"taaf/registry"
 	"taaf/security"
-	"time"
 )
 
 // ResumeFromCheckpoint executes the strict Gate 2 recovery order (G2-Sec F7):
@@ -639,8 +641,11 @@ func (rt *HeadlessRuntime) ResolveUncertainSideEffect(ctx context.Context, req S
 			// arrive with a fresh call ID and pass the normal authorization path.
 			inst.messages = append(inst.messages, Message{
 				Role: "tool", TrustLevel: TrustUntrustedData,
-				ToolResult: &ToolCallReply{CallID: intent.CallID, Name: intent.ToolID, TrustLevel: TrustUntrustedData,
-					Error: "MEM_OPERATION_ABORTED", Output: map[string]any{"operation_id": intent.MemoryBinding.OperationID, "outcome": string(req.Resolution.Outcome)}},
+				ToolResult: &ToolCallReply{
+					CallID: intent.CallID, Name: intent.ToolID, TrustLevel: TrustUntrustedData,
+					Error: string(memory.ErrOperationAborted), VerifiedSideEffectOutcome: req.Resolution.Outcome,
+					Output: map[string]any{"operation_id": intent.MemoryBinding.OperationID, "outcome": string(req.Resolution.Outcome)},
+				},
 			})
 			if inst.activeCallIndex < len(inst.pendingToolCalls) {
 				inst.activeCallIndex++

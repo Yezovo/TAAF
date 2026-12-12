@@ -131,6 +131,14 @@ func (p *OpenAICompatProvider) buildChatCompletionRequestBody(systemInstruction 
 			}
 			if m.ToolResult.Error != "" {
 				respPayload["error"] = m.ToolResult.Error
+				// Only a runtime-verified recovery may attach diagnostics to a failed reply.
+				if m.ToolResult.VerifiedSideEffectOutcome == SideEffectConfirmedNotExecutedFenced {
+					diagnostics := map[string]any{"outcome": string(m.ToolResult.VerifiedSideEffectOutcome)}
+					if op, ok := m.ToolResult.Output["operation_id"].(string); ok && strings.HasPrefix(op, "memop-") {
+						diagnostics["operation_id"] = op
+					}
+					respPayload["result"] = diagnostics
+				}
 			} else {
 				respPayload["result"] = m.ToolResult.Output
 			}

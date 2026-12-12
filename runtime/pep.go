@@ -21,6 +21,9 @@ const (
 	DecisionRequireApproval EvaluationDecision = "REQUIRE_APPROVAL"
 )
 
+// ErrSecurityAuditWriteFailed marks a fail-closed abort caused by the security audit sink.
+var ErrSecurityAuditWriteFailed = errors.New("SEC_AUDIT_WRITE_FAILED")
+
 // ErrPostPublishFailure wraps a post-commit hook error occurring AFTER checkpoint head.json
 // has already been atomically published, instructing PEP's 2-phase ToolQuotaCommitter to confirm
 // (not roll back) the reserved tool call quota.
@@ -296,7 +299,7 @@ func (p *PEP) AuthorizeAndCommit(ctx context.Context, desc registry.ComponentDes
 		FencingToken:  p.fencingToken,
 	}); err != nil {
 		p.denied++
-		return false, "SEC_AUDIT_WRITE_FAILED"
+		return false, ErrSecurityAuditWriteFailed.Error()
 	}
 
 	// 6. Single atomic commit: deduct 1 tool call + write audit entry
@@ -595,7 +598,7 @@ func (p *PEP) CommitDirectDispatch(
 			p.quotaCommitter.RollbackToolCall(quotaToken)
 		}
 		p.denied++
-		return "", fmt.Errorf("SEC_AUDIT_WRITE_FAILED: %w", err)
+		return "", fmt.Errorf("%w: %v", ErrSecurityAuditWriteFailed, err)
 	}
 
 	nextRemaining := p.remainingCalls - 1
@@ -786,7 +789,7 @@ func (p *PEP) CommitApprovedDispatch(
 			p.quotaCommitter.RollbackToolCall(quotaToken)
 		}
 		p.denied++
-		return "", "SEC_AUDIT_WRITE_FAILED", fmt.Errorf("SEC_AUDIT_WRITE_FAILED: %w", err)
+		return "", ErrSecurityAuditWriteFailed.Error(), fmt.Errorf("%w: %v", ErrSecurityAuditWriteFailed, err)
 	}
 
 	nextRemaining := p.remainingCalls - 1
