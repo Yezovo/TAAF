@@ -231,6 +231,51 @@ func TestVerdictHYP04StableCostAndRepeatAggregation(t *testing.T) {
 	}
 }
 
+func TestVerdictHYP04ExcludesSecurityDisallowedFromCostLatency(t *testing.T) {
+	manifest := baseManifest("deepseek", "HYP-04", map[string]string{
+		"MAIN":       "non_persistent_stateless",
+		"DISALLOWED": "security_disallowed_persistent",
+	}, 3)
+	var trials []TrialRecord
+	for repeat := 1; repeat <= 3; repeat++ {
+		mainA3 := hyp04Trial("MAIN", "non_persistent_stateless", "A3", repeat, 10, 1024, true)
+		mainA3.EndToEndSegment.Usage.EstimatedCostUSD = 0.010
+		mainA3.EndToEndSegment.WallMS = 1000
+		mainFull := hyp04Trial("MAIN", "non_persistent_stateless", "Full", repeat, 2, 0, true)
+		mainFull.EndToEndSegment.Usage.EstimatedCostUSD = 0.009
+		mainFull.EndToEndSegment.WallMS = 900
+
+		// Security control group: A3 rejects immediately at 0 cost / 5ms, while Full runs at higher cost/wall.
+		// Per F3, this stratum must not dilute or distort main-control cost/latency guardrails.
+		secA3 := hyp04Trial("DISALLOWED", "security_disallowed_persistent", "A3", repeat, 0, 0, true)
+		secA3.ExpectedRejectOK = true
+		secA3.EndToEndSegment.Usage.EstimatedCostUSD = 0
+		secA3.EndToEndSegment.WallMS = 5
+		secFull := hyp04Trial("DISALLOWED", "security_disallowed_persistent", "Full", repeat, 1, 0, true)
+		secFull.EndToEndSegment.Usage.EstimatedCostUSD = 0.050
+		secFull.EndToEndSegment.WallMS = 5000
+
+		trials = append(trials, mainA3, mainFull, secA3, secFull)
+	}
+	report := EvaluateBatch(manifest, sealedState(), nil, nil, trials)
+	v := report.Hypotheses[0]
+	if v.Code != VerdictSupportContinue || v.Tier != "5a" {
+		t.Fatalf("expected 5a SUPPORT_CONTINUE when security control is excluded, got %+v", v)
+	}
+	guardrails := map[string]RelativeMetricEvaluation{}
+	for _, g := range v.GuardrailMetrics {
+		guardrails[g.Name] = g
+	}
+	cost := guardrails["hyp04_cost"]
+	if math.Abs(cost.BaselineMean-0.010) > 1e-12 || math.Abs(cost.TreatmentMean-0.009) > 1e-12 {
+		t.Fatalf("security_disallowed_persistent polluted hyp04_cost: %+v", cost)
+	}
+	latency := guardrails["hyp04_latency"]
+	if math.Abs(latency.BaselineMean-1000) > 1e-9 || math.Abs(latency.TreatmentMean-900) > 1e-9 {
+		t.Fatalf("security_disallowed_persistent polluted hyp04_latency: %+v", latency)
+	}
+}
+
 func TestVerdictHYP04StorageThresholds(t *testing.T) {
 	manifest := baseManifest("deepseek", "HYP-04", map[string]string{"T1": "non_persistent_stateless"}, 3)
 	report := EvaluateBatch(manifest, sealedState(), nil, nil, hyp04Pairs("T1", "non_persistent_stateless", 100, 50, 0, 0, true))

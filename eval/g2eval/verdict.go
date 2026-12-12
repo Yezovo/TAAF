@@ -635,7 +635,7 @@ func evaluateHYP04(manifest BatchManifest, verdict HypothesisVerdict, trials []T
 	// Guardrails by stratum.
 	accuracyDrop := 0.0
 	recoveryDrop := 0.0
-	costMetric, latencyMetric, costInc, latencyInc := compareHYP04CostLatency(valid, pairOrder, manifest)
+	costMetric, latencyMetric, costInc, latencyInc := compareHYP04CostLatency(valid, pairOrder, mainTasks, manifest)
 	for stratum := range strataOf(manifest) {
 		if stratum == "security_disallowed_persistent" {
 			continue
@@ -786,12 +786,18 @@ func taskMeans(baseline, treatment map[string]float64, counts map[string]int, se
 	return baseSum / float64(tasks), treatSum / float64(tasks)
 }
 
-func compareHYP04CostLatency(valid map[pairKey]*pairSample, pairOrder []pairKey, manifest BatchManifest) (RelativeMetricEvaluation, RelativeMetricEvaluation, float64, float64) {
+func compareHYP04CostLatency(valid map[pairKey]*pairSample, pairOrder []pairKey, mainTasks map[string]bool, manifest BatchManifest) (RelativeMetricEvaluation, RelativeMetricEvaluation, float64, float64) {
 	var baseCost, treatCost, baseWall, treatWall float64
 	var count int
 	for _, key := range pairOrder {
+		if !mainTasks[key.task] {
+			continue
+		}
 		sample := valid[key]
 		a3, full := sample.groups["A3"], sample.groups["Full"]
+		if a3.Stratum == "security_disallowed_persistent" || full.Stratum == "security_disallowed_persistent" {
+			continue
+		}
 		baseCost += endToEndCost(a3)
 		treatCost += endToEndCost(full)
 		baseWall += a3.EndToEndSegment.WallMS
